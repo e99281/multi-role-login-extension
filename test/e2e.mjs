@@ -352,6 +352,22 @@ await step('沒加入的網站用到同名參數、大小寫不同的參數，�
   assert.equal(p.url(), `${H}/login?FENSHEN=1`);
   await p.close();
 });
+await step('第一次開啟時，圖片搶先送出也不會換掉 session，驗證碼一次就能登入', async () => {
+  const original = await ui.evaluate(() => chrome.storage.local.get('sites'));
+  await ui.evaluate((s) => chrome.storage.local.set({ sites: s }), [...original.sites, { id: 'strict', name: 'strict', loginUrl: `${H}/strict`, formOrigin: '', accounts: [account('st', '嚴格', 'grey', 'viewer')] }]);
+  for (let i = 0; i < 6; i++) {
+    await send({ t: 'relogin', id: 'st' });
+    await new Promise((r) => setTimeout(r, 1500));
+    await until('帳密已填', () => evalIn('st', () => document.querySelector('[name=password]')?.value === 'viewer-pass'));
+    const { sessions: all } = await ui.evaluate(() => chrome.storage.local.get('sessions'));
+    const { code } = sessions.get(all.st.jar.find((c) => c.name === 'sid').value);
+    await evalIn('st', `() => { document.querySelector('[name=captcha]').value = '${code}'; document.querySelector('button').click(); }`);
+    await until(`第 ${i + 1} 次登入`, async () => (await who('st')) === 'viewer', 5000);
+  }
+  assert.deepEqual(log.strict, Array(6).fill(true), '每次都要一次成功');
+  await ui.evaluate((s) => chrome.storage.local.set(s), original);
+  await new Promise((r) => setTimeout(r, 500));
+});
 await step('改密碼畫面不填；307 轉送表單會說明；cookie 爆量仍維持隔離', async () => {
   const original = await ui.evaluate(() => chrome.storage.local.get('sites'));
   const extra = ['change', 'p307', 'many'].map((k) => ({ id: `x${k}`, name: k, loginUrl: `${H}/${k}`, formOrigin: '', accounts: [account(`x${k}`, k, 'grey', 'admin')] }));

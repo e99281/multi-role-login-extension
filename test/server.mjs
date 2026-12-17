@@ -10,7 +10,7 @@ export function start(port = 4600) {
   const sessions = new Map();
   const codes = new Map();
   const refreshTokens = new Map();
-  const log = { logins: [], sockets: [] };
+  const log = { logins: [], sockets: [], strict: [] };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const cookies = Object.fromEntries((req.headers.cookie ?? '').split('; ').filter(Boolean).map((c) => c.split(/=(.*)/s)));
@@ -51,6 +51,25 @@ export function start(port = 4600) {
     };
 
     const go = (to) => res.writeHead(302, { location: to }).end();
+    // 驗證碼圖與登入頁必須屬於同一個 session，第一次就要能登入
+    if (url.pathname === '/strict.png') {
+      sessions.get(sid).code = randomUUID().slice(0, 5);
+      return res.writeHead(200, { 'content-type': 'image/png' }).end();
+    }
+    if (url.pathname === '/strict') {
+      const state = sessions.get(sid);
+      if (req.method === 'POST') {
+        const f = new URLSearchParams(body);
+        const ok = f.get('csrf') === state.csrf && f.get('captcha') === state.code && okPass(f.get('username'), f.get('password'));
+        log.strict.push(ok);
+        if (!ok) return go('/strict');
+        loginAs(f.get('username'));
+        return go('/');
+      }
+      state.csrf = randomUUID();
+      return page(`<form method=post><input type=hidden name=csrf value=${state.csrf}><input name=username placeholder=帳號><input name=password type=password>
+        <img src=/strict.png?${Date.now()}><input name=captcha placeholder=驗證碼><button>登入</button></form>`);
+    }
     if (req.method === 'POST' && ['/login', '/step2'].includes(url.pathname)) {
       const f = new URLSearchParams(body);
       const user = f.get('username') ?? sessions.get(sid).pendingUser;

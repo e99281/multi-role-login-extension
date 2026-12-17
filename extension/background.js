@@ -156,6 +156,9 @@ async function storeCookies(accountId, lines, url, fromPage = false) {
 const chains = new Map();  // requestId → 這串轉址中是否已換過 cookie
 const stale = new Set();   // 帶著舊 cookie 送出的 requestId
 const unbound = new Map(); // 尚未歸屬角色的分頁最近一次載入：{ requestId, url }，轉址時保留第一跳
+const late = new Set();    // 搶在新 cookie 生效前送出的圖片、API 等請求
+const documents = new Map(); // 分頁 → 目前頁面的載入：{ requestId, method, at }
+const submitting = new Set(); // 正在自動送出登入的分頁，這時不能重新載入
 const owners = new Map();  // requestId → 送出當時的角色與登入輪次
 const heals = new Map();
 const nextStops = new Map(); // 分頁 → 被攔截二擋下時，原本要轉去的網址：{ url, lost }，lost 表示表單內容無法轉送
@@ -193,6 +196,7 @@ chrome.webRequest.onSendHeaders.addListener((d) => {
     const accountId = live.tabs[d.tabId];
     if (!owners.has(d.requestId)) owners.set(d.requestId, accountId ? sidOf(accountId) : null);
     const main = d.type === 'main_frame';
+    if (main) documents.set(d.tabId, { requestId: d.requestId, method: d.method, at: Date.now() });
     if (!accountId) {
       if (main && d.method === 'GET' && unbound.get(d.tabId)?.requestId !== d.requestId) {
         unbound.set(d.tabId, { requestId: d.requestId, url: d.url });
@@ -200,7 +204,10 @@ chrome.webRequest.onSendHeaders.addListener((d) => {
       return;
     }
     if (sent === toHeader(cookiesFor(sessionOf(accountId).jar, d.url)) || trimmed.has(accountId)) return;
-    if (!main && !chains.has(d.requestId)) return flush();
+    if (!main && !chains.has(d.requestId)) {
+      late.add(d.requestId);
+      return flush();
+    }
     if (stale.has(d.requestId)) return; // 同一串轉址只補救第一跳，後面的跳轉都是舊 cookie 造成的
     stale.add(d.requestId);
     await flush();
@@ -226,15 +233,39 @@ chrome.webRequest.onHeadersReceived.addListener((d) => {
     const renewed = Date.now() - (sessionOf(accountId).renewedAt ?? 0) < 5 * 60_000;
     if (owner === undefined ? renewed : owner !== sidOf(accountId)) return;
     chains.set(d.requestId, true);
-    await storeCookies(accountId, lines.flatMap((l) => l.split('\n')), d.url);
+    let accepted = lines.flatMap((l) => l.split('\n'));
+    if (late.has(d.requestId)) {
+      // 頁面剛拿到新的 session，圖片卻還沒帶上它就送出，伺服器會以為是新訪客而再發一個。
+      // 已經有的 cookie 以頁面拿到的為準，不讓它蓋掉；全新的照收。
+      const { jar } = sessionOf(accountId);
+      const known = (line) => {
+        const c = parseSetCookie(line, d.url);
+        return c && jar.some((x) => x.name === c.name && x.domain === c.domain && x.path === c.path && x.value !== c.value);
+      };
+      const before = accepted.length;
+      accepted = accepted.filter((line) => !known(line));
+      if (accepted.length < before) await reloadForSession(d);
+    }
+    await storeCookies(accountId, accepted, d.url);
   });
 }, FILTER, ['responseHeaders', 'extraHeaders']);
+
+// 驗證碼圖若是用被捨棄的 session 產生的，畫面上的驗證碼就對不起來，要重新載入一次。
+// 已經換頁、正在送出登入、或頁面開了一陣子的都不重新載入，以免打斷使用者。
+async function reloadForSession(d) {
+  if (!['image', 'xmlhttprequest'].includes(d.type) || /favicon|\.ico($|\?)/i.test(d.url)) return;
+  const doc = documents.get(d.tabId);
+  if (!doc || doc.method !== 'GET' || Date.now() - doc.at > 10_000) return;
+  if (lastNavigation.get(d.tabId) !== doc.requestId || submitting.has(d.tabId)) return;
+  await heal(d.tabId);
+}
 
 const finish = (d) => {
   if (d.tabId < 0) return;
   enqueue(async () => {
     chains.delete(d.requestId);
     owners.delete(d.requestId);
+    late.delete(d.requestId);
     if (stale.delete(d.requestId) && d.type === 'xmlhttprequest' && live.tabs[d.tabId]) await heal(d.tabId);
   });
 };
@@ -346,6 +377,8 @@ chrome.tabs.onCreated.addListener((tab) => enqueue(() => {
 chrome.tabs.onRemoved.addListener((tabId) => enqueue(async () => {
   roleRequests.delete(tabId);
   lastNavigation.delete(tabId);
+  documents.delete(tabId);
+  submitting.delete(tabId);
   live.restorable = live.restorable.filter((id) => id !== tabId);
   unbound.delete(tabId);
   heals.delete(tabId);
@@ -438,6 +471,7 @@ async function openAccount(accountId, { active = true, fresh = false, here } = {
     else await chrome.tabs.group({ tabIds: [tabId], groupId: inGroup });
   }
   if (active) await chrome.windows.update((await chrome.tabs.get(tabId)).windowId, { focused: true });
+  heals.delete(tabId); // 重新開始，自動重新載入的次數也重算
   await chrome.tabs.update(tabId, { url });
   if (fresh) for (const other of tabsOf(accountId)) if (other !== tabId) await chrome.tabs.reload(other).catch(() => {});
 }
@@ -501,7 +535,7 @@ async function enterRole(tabId, url) {
 const running = new Map(); // 分頁 → 目前這次填入的代號，新頁面載入時舊的作廢
 
 chrome.webNavigation.onDOMContentLoaded.addListener((d) => {
-  if (d.frameId === 0) enqueue(() => { login(d.tabId, d.url, d.documentId); });
+  if (d.frameId === 0) enqueue(() => { submitting.delete(d.tabId); login(d.tabId, d.url, d.documentId); });
 });
 
 // documentId 鎖定檢查過網域的那一份文件。中途換頁時注入會失敗，不會填到別的頁面。
@@ -552,6 +586,7 @@ async function login(tabId, url, documentId) {
       return note('這看起來是更改密碼的畫面，所以沒有自動填入。');
     }
     if (step === 'none' && pending.manual) return done();
+    if (step === 'password') submitting.add(tabId);
     delete live.pending[tabId]; // 密碼只送一次，避免打錯時反覆重試而鎖帳號
     if (step === 'none') return sessionOf(accountId).jar.length && !pending.userDone ? saveLive() : note('找不到登入欄位，請在分頁裡手動登入一次。');
     await note('');
