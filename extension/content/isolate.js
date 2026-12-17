@@ -207,7 +207,7 @@
     const turn = st.turn;
     st.sync ??= sync();
     st.sync.then(() => {
-      if (st.turn !== turn) return; // 等待期間被中止或重用
+      if (info.get(xhr) !== st || st.turn !== turn) return; // 等待期間被中止或重用
       xhr.dispatchEvent(e.type === 'readystatechange' ? new Event(e.type)
         : new ProgressEvent(e.type, { lengthComputable: e.lengthComputable, loaded: e.loaded, total: e.total }));
     });
@@ -222,7 +222,7 @@
     const st = info.get(this);
     if (!st?.async || !pendingWrite) return xhrSend.call(this, body);
     const turn = st.turn;
-    pendingWrite.then(() => { if (st.turn === turn) xhrSend.call(this, body); });
+    pendingWrite.then(() => { if (info.get(this) === st && st.turn === turn) xhrSend.call(this, body); });
   };
   X.abort = function () {
     const st = info.get(this);

@@ -179,21 +179,22 @@ function siteEl(site) {
     const saved = all.find((s) => s.id === el.dataset.id);
     if (!saved) { $('.saved', el).textContent = '請先儲存再複製'; return; }
     await navigator.clipboard.writeText(claudeGuide(saved, all));
-    $('.saved', el).textContent = '已複製，不含密碼';
+    $('.saved', el).textContent = /[?#]/.test(saved.loginUrl)
+      ? '已複製，不含密碼。登入網址帶有參數，分享前請確認裡面沒有登入票券' : '已複製，不含密碼';
   };
   $('.remove-site', el).onclick = async () => {
     const name = $('[name=name]', el).value || '這個網站';
     if (!confirm(`刪除「${name}」和底下所有角色的帳號密碼？刪除後無法復原。`)) return;
-    await saveSites((await getSites()).filter((s) => s.id !== el.dataset.id));
+    await exclusive(async () => saveSites((await getSites()).filter((s) => s.id !== el.dataset.id)));
     el.remove();
   };
   return el;
 }
 
-function claudeGuide({ name, loginUrl, accounts }, sites) {
+function claudeGuide({ id, name, loginUrl, accounts }, sites) {
   // 同網域的其他網站也有相同帳號時，改用角色代號才不會認錯
   const origin = (url) => new URL(url).origin;
-  const others = sites.filter((s) => s.loginUrl !== loginUrl && origin(s.loginUrl) === origin(loginUrl)).flatMap((s) => s.accounts.map((a) => a.username));
+  const others = sites.filter((s) => s.id !== id && origin(s.loginUrl) === origin(loginUrl)).flatMap((s) => s.accounts.map((a) => a.username));
   const key = (a) => (others.includes(a.username) ? a.id : a.username);
   return `測試「${name}」時，用 Claude in Chrome 開下面的網址，分頁就會以該角色登入（由「分身登入」擴充功能處理，不同角色可以同時開）：
 
@@ -210,7 +211,11 @@ ${accounts.map((a) => `- ${a.role}：${roleUrl(loginUrl, key(a))}`).join('\n')}
 const signature = (site) => site && JSON.stringify([site.name, site.loginUrl, site.formOrigin,
   site.accounts.map((a) => [a.id, a.role, a.color, a.username, a.password])]);
 
-async function save(el) {
+// 讀取、比對、寫入要一氣呵成，否則兩個管理頁同時儲存會互相蓋掉
+const exclusive = (job) => navigator.locks.request('sites', job);
+const save = (el) => exclusive(() => saveNow(el));
+
+async function saveNow(el) {
   let firstBad = null;
   const read = (root, name, check) => {
     const input = $(`[name=${name}]`, root);

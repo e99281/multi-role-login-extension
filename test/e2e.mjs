@@ -290,12 +290,13 @@ await step('用網址指定角色：沿用登入狀態、留在 Claude 的群組
   const before = log.logins.length;
   const openIn = async (url) => {
     // 模擬 Claude in Chrome：在自己的群組開空白分頁，再導向網址
+    const opened = ctx.waitForEvent('page');
     const { tabId, groupId } = await ui.evaluate(async () => {
       const win = await chrome.windows.create({ url: 'about:blank' });
       const id = win.tabs[0].id;
       return { tabId: id, groupId: await chrome.tabs.group({ tabIds: [id], createProperties: { windowId: win.id } }) };
     });
-    await ui.evaluate(([t, u]) => chrome.tabs.update(t, { url: u }), [tabId, url]);
+    await (await opened).goto(url).catch(() => {}); // 由瀏覽器直接開啟，不是網頁或我們自己發起
     const run = (f) => ui.evaluate(async ([t, src]) => (await chrome.scripting.executeScript({ target: { tabId: t }, world: 'MAIN', func: (c) => (0, eval)(`(${c})()`), args: [src] }))[0].result, [tabId, f.toString()]);
     return { tabId, groupId, run, close: () => ui.evaluate((t) => chrome.tabs.remove(t), tabId) };
   };
@@ -321,9 +322,68 @@ await step('網頁直接導向中繼頁，也不能指定角色或觸發登入',
   assert.equal(log.logins.length, before);
   await p.close();
 });
+await step('轉址、中繼頁再轉址，都不能指定角色', async () => {
+  for (const url of [`http://app.test:4601/bounce`, `${base}/hold.html#http://app.test:4601/bounce`]) {
+    const p = await ctx.newPage();
+    await p.goto('http://app.test:4601/login');
+    const before = log.logins.length, bound = Object.keys((await state()).tabs).length;
+    if (url.startsWith('http')) await p.goto(url).catch(() => {});
+    else await p.evaluate((u) => { location.href = u; }, url);
+    await new Promise((r) => setTimeout(r, 2000));
+    assert.equal(Object.keys((await state()).tabs).length, bound, url);
+    assert.equal(log.logins.length, before, url);
+    await p.close();
+  }
+});
+await step('一般分頁不能冒用角色標記', async () => {
+  const p = await ctx.newPage();
+  await p.goto('http://app.test:4601/login');
+  const bound = Object.keys((await state()).tabs).length;
+  await p.evaluate(() => document.dispatchEvent(new CustomEvent('__rs_out', { detail: JSON.stringify({ t: 'who', id: 999, mark: 'fa.1' }) })));
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal(Object.keys((await state()).tabs).length, bound);
+  await p.close();
+});
+await step('沒加入的網站用到同名參數、大小寫不同的參數，都照常開啟', async () => {
+  const p = await ctx.newPage();
+  await p.goto('http://other.test:4601/login?fenshen=1');
+  assert.equal(p.url(), 'http://other.test:4601/login?fenshen=1');
+  await p.goto(`${H}/login?FENSHEN=1`);
+  assert.equal(p.url(), `${H}/login?FENSHEN=1`);
+  await p.close();
+});
+await step('改密碼畫面不填；307 轉送表單會說明；cookie 爆量仍維持隔離', async () => {
+  const original = await ui.evaluate(() => chrome.storage.local.get('sites'));
+  const extra = ['change', 'p307', 'many'].map((k) => ({ id: `x${k}`, name: k, loginUrl: `${H}/${k}`, formOrigin: '', accounts: [account(`x${k}`, k, 'grey', 'admin')] }));
+  await ui.evaluate((s) => chrome.storage.local.set({ sites: s }), [...original.sites, ...extra]);
+  await send({ t: 'open', id: 'xchange' });
+  await until('提示', async () => /更改密碼/.test((await state()).notes.xchange));
+  assert.deepEqual(await evalIn('xchange', () => [...document.querySelectorAll('input')].map((i) => i.value)), ['', '']);
+
+  await send({ t: 'open', id: 'xp307' });
+  await until('表單', () => evalIn('xp307', () => !!document.querySelector('button')));
+  const page = ctx.pages().find((p) => p.url() === `${H}/p307`);
+  await page.locator('button').click();
+  await until('說明', async () => /表單沒有送達/.test(await page.textContent('body')));
+
+  await send({ t: 'open', id: 'xmany' });
+  await until('提示 cookie 太多', async () => /cookie 太多/.test((await state()).notes.xmany ?? ''));
+  const tabId = Number(Object.entries((await state()).tabs).find(([, a]) => a === 'xmany')[0]);
+  const rules = await ui.evaluate(() => chrome.declarativeNetRequest.getSessionRules());
+  const base3 = (id) => rules.some((r) => r.priority === 3 && r.condition.tabIds?.includes(id));
+  assert.ok(Object.keys((await state()).tabs).every((id) => base3(Number(id))), '每個角色分頁都要有隔離規則');
+  assert.ok(base3(tabId));
+  await evalIn('fe', () => { location.reload(); });
+  await new Promise((r) => setTimeout(r, 800));
+  assert.equal(await who('fe'), 'editor', '其他角色不受影響');
+  await ui.evaluate((s) => chrome.storage.local.set(s), original);
+  await new Promise((r) => setTimeout(r, 800));
+});
 await step('同網域有多個相同帳號：登入頁網址優先，分不出來就列出說明', async () => {
   const go = async (url) => {
-    const id = await ui.evaluate(async (u) => { const t = await chrome.tabs.create({ url: 'about:blank', active: false }); await chrome.tabs.update(t.id, { url: u }); return t.id; }, url);
+    const opened = ctx.waitForEvent('page');
+    const id = await ui.evaluate(async () => (await chrome.tabs.create({ url: 'about:blank', active: false })).id);
+    await (await opened).goto(url).catch(() => {});
     await new Promise((r) => setTimeout(r, 1500));
     const bound = (await state()).tabs[id];
     const text = await ui.evaluate(async (t) => (await chrome.tabs.get(t)).title, id);
@@ -432,7 +492,7 @@ await step('管理頁：新增網站、驗證欄位、儲存後能登入', async
   const form = manage.locator('form.site').first();
   assert.equal(await form.locator('[name=loginUrl]').inputValue(), target);
   await form.locator('[type=submit]').click();
-  assert.equal(await form.locator('.account .error').first().textContent(), '請填角色名稱');
+  await until('欄位提示', async () => (await form.locator('.account .error').first().textContent()) === '請填角色名稱');
   await form.locator('.more-open').click();
   await form.locator('.copy-claude').click();
   assert.equal(await form.locator('.saved').textContent(), '請先儲存再複製');
@@ -525,7 +585,7 @@ await step('管理頁：刪除可復原、重複帳號會擋下、沒改動不�
   assert.equal(await row(1).getAttribute('data-removed'), null);
   await row(2).locator('[name=username]').fill('admin');
   await submit.click();
-  assert.equal(await row(2).locator('.error').nth(1).textContent(), '這個帳號已經有了');
+  await until('重複提示', async () => (await row(2).locator('.error').nth(1).textContent()) === '這個帳號已經有了');
   await row(2).locator('[name=username]').fill('viewer');
   await row(0).locator('.swatch').click();
   await row(0).locator('.colors [data-color=orange]').click();
@@ -590,6 +650,15 @@ await step('管理頁：兩個分頁同時編輯，不會默默蓋掉對方', as
   b.p.removeAllListeners('dialog');
   b.p.on('dialog', (d) => d.accept());
   for (const { p } of [a, b, c]) await p.close();
+  await ui.evaluate((s) => chrome.storage.local.set(s), original);
+});
+await step('管理頁：同一瞬間儲存兩個網站，兩邊都保留', async () => {
+  const original = await ui.evaluate(() => chrome.storage.local.get('sites'));
+  const a = await openManage('form'), b = await openManage('two');
+  for (const { form } of [a, b]) await form.locator('[name=name]').fill('同時改名');
+  await Promise.all([a, b].map(({ form }) => form.locator('[type=submit]').evaluate((x) => x.click())));
+  await until('都存到', async () => (await storedSite('form')).name === '同時改名' && (await storedSite('two')).name === '同時改名');
+  for (const { p } of [a, b]) await p.close();
   await ui.evaluate((s) => chrome.storage.local.set(s), original);
 });
 await step('重新登入後，遲到的舊回應不會寫進新的登入狀態', async () => {

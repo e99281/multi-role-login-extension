@@ -23,15 +23,16 @@ function byHeader(header) {
   };
 }
 
-function byGuess(cells) {
+function byGuess(cells, line) {
+  const raw = splitRaw(line); // 密碼保留原樣，頭尾空白也算
   // 三欄以上且前兩欄都是英數：角色名稱本身就是英文
-  if (cells.length > 2 && ASCII.test(cells[0]) && ASCII.test(cells[1])) return { role: cells[0], username: cells[1], password: cells[2] };
+  if (cells.length > 2 && ASCII.test(cells[0]) && ASCII.test(cells[1])) return { role: cells[0], username: cells[1], password: raw[2] };
   const at = cells.findIndex((c) => ASCII.test(c));
   if (at < 0) return null;
   const before = at > 0 ? cells[at - 1] : '';
   const after = cells[at + 1] ?? '';
   const named = after && !ASCII.test(after);
-  return { role: named ? withSystem(after, before) : before, username: cells[at], password: named ? '' : after };
+  return { role: named ? withSystem(after, before) : before, username: cells[at], password: named ? '' : raw[at + 1] ?? '' };
 }
 
 export function parseRows(text) {

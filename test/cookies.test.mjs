@@ -66,3 +66,8 @@ test('複製清單可以原樣貼回來，包含英文角色與含逗號、中�
   assert.ok(!text.includes('a,b c') && !text.includes('密碼1'));
   assert.deepEqual(parseRows(text).accounts.map((a) => a.password), ['', '']);
 });
+
+test('沒有標題列時，密碼頭尾的空白也保留', () => {
+  assert.equal(parseRows('管理員\tadmin\t pw ').accounts[0].password, ' pw ');
+  assert.equal(parseRows('Admin\tadmin\t pw ').accounts[0].password, ' pw ');
+});

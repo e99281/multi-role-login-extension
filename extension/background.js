@@ -4,23 +4,33 @@ import { fillLogin, hasPassword, submitLogin } from './content/fill.js';
 
 const ALL_TYPES = ['main_frame', 'sub_frame', 'stylesheet', 'script', 'image', 'font', 'object',
   'xmlhttprequest', 'ping', 'csp_report', 'media', 'websocket', 'webtransport', 'webbundle', 'other'];
+const EXTENSION_ORIGIN = new URL(chrome.runtime.getURL('')).origin;
 const LOGIN_WINDOW = 60_000;
 const MANUAL_WINDOW = 10 * 60_000; // 有驗證碼時，等使用者自己輸入並送出的時間
+const RESTORE_WINDOW = 30_000; // 瀏覽器啟動後多久內出現的分頁算是還原的
+const RULE_LIMIT = 900; // Chrome 的工作階段正規式規則上限是 1000，留一些給攔截用
 
 // ── 狀態 ─────────────────────────────────────────────────────
 // tabs：分頁 → 角色；pending：等著自動登入的分頁；notes：要在視窗上告訴使用者的訊息。
+// restorable：啟動當下就在的分頁，只有它們能憑頁面裡的標記認回角色，各一次。
 // settled：已載入過頁面的分頁；hosts：角色分頁到過的主機。兩者用來判斷哪些新分頁要先攔住。
-let live = { tabs: {}, pending: {}, groups: {}, notes: {}, settled: [], hosts: [] };
+let live = { tabs: {}, pending: {}, groups: {}, notes: {}, settled: [], hosts: [], restorable: [], startedAt: 0 };
 let sessions = {}; // 角色 → { epoch, jar }，存在 local，關掉瀏覽器後登入狀態仍在
 
 const ready = (async () => {
   await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }); // 網頁端的指令碼讀不到帳密
-  live = { ...live, ...(await chrome.storage.session.get('live')).live };
+  const saved = (await chrome.storage.session.get('live')).live;
+  live = { ...live, ...saved };
   sessions = (await chrome.storage.local.get('sessions')).sessions ?? {};
   const allTabs = await chrome.tabs.query({});
   live.settled = allTabs.filter((t) => /^https?:/.test(t.url ?? '')).map((t) => t.id);
+  if (!saved) { // 瀏覽器剛啟動，或擴充功能剛重新載入
+    live.startedAt = Date.now();
+    live.restorable = allTabs.map((t) => t.id);
+  }
   const open = new Set(allTabs.map((t) => String(t.id)));
   for (const id of Object.keys(live.tabs)) if (!open.has(id)) delete live.tabs[id];
+  await saveLive();
   await flush();
 })();
 
@@ -42,20 +52,28 @@ function enqueue(job) {
 const encode = (data) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(data))));
 const marker = (data) => ({ header: 'server-timing', operation: 'append', value: `rs;desc="${encode(data)}"` });
 
-let applied = null;
-async function flush() {
-  const addRules = [];
+// 專用網址只在這些主機有效：設定過的登入網域，以及角色去過的網域。其他網站用到同名參數不受影響。
+function roleHosts(sites) {
+  const hosts = sites.flatMap((s) => [s.loginUrl, s.formOrigin].filter(Boolean).map((u) => new URL(u).hostname));
+  const visited = Object.values(sessions).flatMap((s) => s.jar.map((c) => c.domain));
+  return [...new Set([...hosts, ...visited])].filter((h) => !h.startsWith('['));
+}
+
+// quota：每個角色最多幾條 cookie 規則。回傳規則與「規則被刪減的角色」。
+function buildRules(sites, quota) {
+  const addRules = [], trimmed = new Set();
   const add = (priority, condition, requestHeaders, responseHeaders) => addRules.push({
     id: addRules.length + 1, priority,
     condition: { resourceTypes: ALL_TYPES, ...condition },
     action: { type: 'modifyHeaders', requestHeaders, responseHeaders },
   });
   const hold = (condition) => addRules.push({
-    id: addRules.length + 1, priority: 1, condition: { resourceTypes: ['main_frame'], requestMethods: ['get'], ...condition },
+    id: addRules.length + 1, priority: 1, condition: { resourceTypes: ['main_frame'], requestMethods: ['get'], isUrlFilterCaseSensitive: true, ...condition },
     action: { type: 'redirect', redirect: { regexSubstitution: `${chrome.runtime.getURL('hold.html')}#\\0` } },
   });
   // 網址指定了角色：先攔到中繼頁，套上角色後才前往，網站不會收到這個參數。
-  hold({ regexFilter: `^https?://[^#]*[?&]${ROLE_PARAM}=.*` });
+  const entry = roleHosts(sites);
+  if (entry.length) hold({ requestDomains: entry, regexFilter: `^https?://[^#]*[?&]${ROLE_PARAM}=.*` });
 
   const bound = Object.keys(live.tabs).map(Number);
   if (bound.length) {
@@ -72,23 +90,52 @@ async function flush() {
       action: { type: 'modifyHeaders', responseHeaders: [{ header: 'location', operation: 'set', value: chrome.runtime.getURL('hold.html') }] },
     });
   }
+  const firstParty = [...live.hosts, ...sites.map((s) => new URL(s.loginUrl).hostname)];
   for (const accountId of new Set(Object.values(live.tabs))) {
     const tabIds = tabsOf(accountId);
     const s = sidOf(accountId);
+    // 這一條就足以隔離：不帶共用 cookie，也不寫回去。下面的 cookie 規則只是補上角色自己的。
     add(3, { tabIds }, [{ header: 'cookie', operation: 'remove' }],
       [{ header: 'set-cookie', operation: 'remove' }, marker({ s, n: 0, c: [] })]);
-    buildScopes(sessionOf(accountId).jar).forEach(({ regex, cookies }, i) => {
-      if (!cookies.length) return;
+    let scopes = buildScopes(sessionOf(accountId).jar).filter(({ cookies }) => cookies.length).map((scope, i) => ({ ...scope, i }));
+    if (scopes.length > quota) {
+      trimmed.add(accountId);
+      const main = ({ cookies }) => cookies.some((c) => firstParty.some((h) => domainMatch(h, c.domain)));
+      scopes = scopes.map((scope) => ({ ...scope, main: main(scope) }))
+        .sort((a, b) => b.main - a.main || a.i - b.i).slice(0, quota).sort((a, b) => a.i - b.i); // 優先保留測試網站自己的
+    }
+    for (const { regex, cookies, i } of scopes) {
       add(i + 4, { tabIds, regexFilter: regex, isUrlFilterCaseSensitive: true },
         [{ header: 'cookie', operation: 'set', value: toHeader(cookies) }],
         [marker({ s, n: i + 1, c: visible(cookies) })]);
-    });
+    }
   }
-  const next = JSON.stringify(addRules);
-  if (next === applied) return;
-  const old = await chrome.declarativeNetRequest.getSessionRules();
-  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: old.map((r) => r.id), addRules });
-  applied = next;
+  return { addRules, trimmed };
+}
+
+const TOO_MANY = '這個角色的 cookie 太多，超過 Chrome 的上限，登入狀態可能不完整。請按旋轉箭頭重新登入。';
+let applied = null, trimmed = new Set();
+async function flush() {
+  const sites = await getSites();
+  const accounts = new Set(Object.values(live.tabs));
+  const count = [...accounts].reduce((n, id) => n + buildScopes(sessionOf(id).jar).length, 0);
+  let built = buildRules(sites, count > RULE_LIMIT ? Math.floor(RULE_LIMIT / accounts.size) : Infinity);
+  if (JSON.stringify(built.addRules) === applied) return;
+  const removeRuleIds = (await chrome.declarativeNetRequest.getSessionRules()).map((r) => r.id);
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds, addRules: built.addRules });
+    applied = JSON.stringify(built.addRules);
+  } catch (e) {
+    // 寧可讓角色變成未登入，也不能讓分頁在沒有隔離的情況下繼續
+    console.error('[分身登入] 規則更新失敗，只保留隔離規則', e);
+    built = buildRules(sites, 0);
+    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds, addRules: built.addRules });
+    applied = null;
+  }
+  for (const id of built.trimmed) live.notes[id] = TOO_MANY;
+  for (const id of trimmed) if (!built.trimmed.has(id) && live.notes[id] === TOO_MANY) delete live.notes[id];
+  if (built.trimmed.size || trimmed.size) await saveLive();
+  trimmed = built.trimmed;
 }
 
 async function storeCookies(accountId, lines, url, fromPage = false) {
@@ -111,7 +158,7 @@ const stale = new Set();   // 帶著舊 cookie 送出的 requestId
 const unbound = new Map(); // 尚未歸屬角色的分頁最近一次載入：{ requestId, url }，轉址時保留第一跳
 const owners = new Map();  // requestId → 送出當時的角色與登入輪次
 const heals = new Map();
-const nextStops = new Map(); // 分頁 → 被攔截二擋下時，原本要轉去的網址
+const nextStops = new Map(); // 分頁 → 被攔截二擋下時，原本要轉去的網址：{ url, lost }，lost 表示表單內容無法轉送
 
 function heal(tabId, url) {
   const last = heals.get(tabId);
@@ -122,14 +169,18 @@ function heal(tabId, url) {
   return (url ? chrome.tabs.update(tabId, { url }) : chrome.tabs.reload(tabId)).catch(() => {});
 }
 
-// 分頁 → 可以指定角色的網址。只有使用者或其他擴充功能（例如 Claude in Chrome）發起的導航會記在這裡；
-// 網頁發起的、或網頁直接導向 hold.html 的都不會有紀錄。
+// 分頁 → 可以指定角色的網址。只有使用者或其他擴充功能（例如 Claude in Chrome）直接開啟的網址會記在這裡。
+// 網頁發起的、伺服器轉址而來的、經由我們的中繼頁轉出去的，都不算。
 const roleRequests = new Map();
+const lastNavigation = new Map(); // 分頁 → 最近一次導航的 requestId，同一個再次出現就是轉址
 const noHash = (url) => url.split('#')[0];
 
 chrome.webRequest.onBeforeRequest.addListener((d) => {
-  if (d.type !== 'main_frame' || !d.url.includes(`${ROLE_PARAM}=`)) return;
-  const trusted = d.initiator === undefined || d.initiator.startsWith('chrome-extension://');
+  const redirected = lastNavigation.get(d.tabId) === d.requestId;
+  lastNavigation.set(d.tabId, d.requestId);
+  if (!d.url.includes(`${ROLE_PARAM}=`)) return;
+  const trusted = !redirected && (d.initiator === undefined
+    || (d.initiator.startsWith('chrome-extension://') && d.initiator !== EXTENSION_ORIGIN));
   enqueue(() => { trusted ? roleRequests.set(d.tabId, noHash(d.url)) : roleRequests.delete(d.tabId); });
 }, { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'] });
 
@@ -148,7 +199,7 @@ chrome.webRequest.onSendHeaders.addListener((d) => {
       }
       return;
     }
-    if (sent === toHeader(cookiesFor(sessionOf(accountId).jar, d.url))) return;
+    if (sent === toHeader(cookiesFor(sessionOf(accountId).jar, d.url)) || trimmed.has(accountId)) return;
     if (!main && !chains.has(d.requestId)) return flush();
     if (stale.has(d.requestId)) return; // 同一串轉址只補救第一跳，後面的跳轉都是舊 cookie 造成的
     stale.add(d.requestId);
@@ -165,10 +216,15 @@ chrome.webRequest.onHeadersReceived.addListener((d) => {
   const [to] = valuesOf('location');
   enqueue(async () => {
     const accountId = live.tabs[d.tabId];
-    if (accountId && to && d.type === 'main_frame') nextStops.set(d.tabId, new URL(to, d.url).href);
+    if (accountId && to && d.type === 'main_frame') {
+      nextStops.set(d.tabId, { url: new URL(to, d.url).href, lost: d.method !== 'GET' && [307, 308].includes(d.statusCode) });
+    }
     if (!accountId || stale.has(d.requestId)) return;
     // 重新登入或換角色之前送出的請求，遲到的回應不能寫進新的登入狀態
-    if (owners.has(d.requestId) && owners.get(d.requestId) !== sidOf(accountId)) return;
+    // 背景程式中途重啟會遺失紀錄；剛重新登入過時，寧可不收來歷不明的 cookie
+    const owner = owners.get(d.requestId);
+    const renewed = Date.now() - (sessionOf(accountId).renewedAt ?? 0) < 5 * 60_000;
+    if (owner === undefined ? renewed : owner !== sidOf(accountId)) return;
     chains.set(d.requestId, true);
     await storeCookies(accountId, lines.flatMap((l) => l.split('\n')), d.url);
   });
@@ -280,8 +336,17 @@ chrome.webNavigation.onCommitted.addListener((d) => {
 
 chrome.runtime.onStartup.addListener(() => {}); // 讓背景程式隨 Chrome 啟動，規則才會及早生效
 
+// 瀏覽器還原分頁可能晚於背景程式啟動
+chrome.tabs.onCreated.addListener((tab) => enqueue(() => {
+  if (tab.openerTabId !== undefined || Date.now() - live.startedAt > RESTORE_WINDOW || live.restorable.includes(tab.id)) return;
+  live.restorable.push(tab.id);
+  return saveLive();
+}));
+
 chrome.tabs.onRemoved.addListener((tabId) => enqueue(async () => {
   roleRequests.delete(tabId);
+  lastNavigation.delete(tabId);
+  live.restorable = live.restorable.filter((id) => id !== tabId);
   unbound.delete(tabId);
   heals.delete(tabId);
   nextStops.delete(tabId);
@@ -357,7 +422,7 @@ async function openAccount(accountId, { active = true, fresh = false, here } = {
     return;
   }
   if (fresh) {
-    sessions[accountId] = { epoch: sessionOf(accountId).epoch + 1, jar: [] };
+    sessions[accountId] = { epoch: sessionOf(accountId).epoch + 1, jar: [], renewedAt: Date.now() };
     await saveSessions();
   }
   const isNew = tabId === undefined;
@@ -482,6 +547,10 @@ async function login(tabId, url, documentId) {
       Object.assign(pending, { until: Date.now() + MANUAL_WINDOW, manual: true, userDone: false });
       return note('帳號密碼已填好，請在分頁裡輸入驗證碼等其他欄位，再按登入。');
     }
+    if (step === 'change') {
+      delete live.pending[tabId];
+      return note('這看起來是更改密碼的畫面，所以沒有自動填入。');
+    }
     if (step === 'none' && pending.manual) return done();
     delete live.pending[tabId]; // 密碼只送一次，避免打錯時反覆重試而鎖帳號
     if (step === 'none') return sessionOf(accountId).jar.length && !pending.userDone ? saveLive() : note('找不到登入欄位，請在分頁裡手動登入一次。');
@@ -492,8 +561,6 @@ async function login(tabId, url, documentId) {
 }
 
 // ── 訊息 ─────────────────────────────────────────────────────
-const EXTENSION_ORIGIN = new URL(chrome.runtime.getURL('')).origin;
-
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const fromPage = sender.origin !== EXTENSION_ORIGIN;
   const handler = fromPage ? pageMessages[msg.t] : uiMessages[msg.t];
@@ -526,8 +593,12 @@ const uiMessages = {
   },
   // hold.html 詢問可以前往哪裡。走到這裡時，排在前面的歸屬與 cookie 都已套用完。
   release: ({ url }, { tab }) => {
-    const next = url || nextStops.get(tab.id);
+    const stop = nextStops.get(tab.id);
     nextStops.delete(tab.id);
+    if (!url && stop?.lost) {
+      return { error: '這個網站要求把剛才送出的表單轉送到另一個網址，角色分頁做不到，所以表單沒有送達。請回上一頁再送出一次；如果還是一樣，這個步驟請改用一般分頁測試。' };
+    }
+    const next = url || stop?.url;
     if (next && URL.canParse(next) && new URL(next).searchParams.has(ROLE_PARAM)) return enterRole(tab.id, new URL(next));
     return { url: /^https?:/.test(next ?? '') ? next : null };
   },
@@ -546,9 +617,10 @@ const badgeOf = ({ role, color }) => ({ role, color });
 
 // 網頁端的請求只能讀寫「自己分頁的角色、自己網址」的 cookie，拿不到帳密。
 const pageMessages = {
-  who: async ({ mark }, { tab }) => {
-    if (!live.tabs[tab.id] && mark) {
-      // 瀏覽器重開後分頁代號會變，靠分頁裡留下的標記認回角色。
+  who: async ({ mark }, { tab, frameId }) => {
+    if (!live.tabs[tab.id] && mark && frameId === 0 && live.restorable.includes(tab.id)) {
+      // 瀏覽器重開後分頁代號會變，靠分頁裡留下的標記認回角色。標記是網頁寫得到的，所以只認啟動時就在的分頁，用過即失效。
+      live.restorable = live.restorable.filter((id) => id !== tab.id);
       const accountId = mark.split('.')[0];
       if (findAccount(await getSites(), accountId)) {
         await bind(tab.id, accountId);

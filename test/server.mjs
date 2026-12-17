@@ -17,6 +17,17 @@ export function start(port = 4600) {
     const body = await new Promise((r) => { let b = ''; req.on('data', (d) => (b += d)).on('end', () => r(b)); });
     const page = (html) => { res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(`<!doctype html><meta charset=utf-8>${html}`); };
     const json = (code, data) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
+    // 以下是各種刁鑽情境
+    if (url.pathname === '/bounce') return res.writeHead(302, { location: `http://localhost:${port}/login?fenshen=fe` }).end();
+    if (url.pathname === '/change') return page('<form method=post action=/changed><input type=password name=new placeholder=新密碼><input type=password name=again placeholder=再次輸入><button>送出</button></form>');
+    if (url.pathname === '/p307') {
+      if (req.method === 'GET') return page('<form method=post><input name=x value=BODY><button>送出</button></form>');
+      return res.writeHead(307, { location: '/final', 'set-cookie': 'z=1; Path=/' }).end();
+    }
+    if (url.pathname === '/many') {
+      res.setHeader('set-cookie', Array.from({ length: 1200 }, (_, i) => `c${i}=1; Path=/p${i}`));
+      return page('<p>很多 cookie</p>');
+    }
     if (url.pathname === '/slow-cookie') { // 慢回應，用來測試重新登入時遲到的 cookie
       await new Promise((r) => setTimeout(r, 900));
       res.setHeader('set-cookie', 'late=1; Path=/');
