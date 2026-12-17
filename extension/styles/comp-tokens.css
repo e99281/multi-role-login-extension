@@ -1,0 +1,139 @@
+/* comp-tokens.css：COMP 只引用 SYS。 */
+/* @token-base: field */
+:root {
+  /* === COMP: Button === */
+  --ui-comp-button-padding-x: var(--ui-sys-spacing-medium);
+  --ui-comp-button-radius: var(--ui-sys-shape-corner-medium);
+  --ui-comp-button-size: var(--ui-sys-size-control);
+  --ui-comp-button-icon-size: var(--ui-sys-icon-size-small);
+  --ui-comp-button-font-size: var(--ui-sys-font-size-label-medium);
+  --ui-comp-button-font-weight: var(--ui-sys-font-weight-emphasis);
+  --ui-comp-button-bg-primary-default: var(--ui-sys-color-primary);
+  --ui-comp-button-text-primary-default: var(--ui-sys-color-on-primary);
+  --ui-comp-button-bg-primary-hover: var(--ui-sys-color-primary-hover);
+  --ui-comp-button-text-primary-hover: var(--ui-sys-color-on-primary);
+  --ui-comp-button-bg-primary-focus: var(--ui-sys-color-primary);
+  --ui-comp-button-text-primary-focus: var(--ui-sys-color-on-primary);
+  --ui-comp-button-bg-primary-active: var(--ui-sys-color-primary-hover);
+  --ui-comp-button-text-primary-active: var(--ui-sys-color-on-primary);
+  --ui-comp-button-bg-primary-disabled: var(--ui-sys-color-disabled);
+  --ui-comp-button-text-primary-disabled: var(--ui-sys-color-on-disabled);
+  --ui-comp-button-bg-secondary-default: var(--ui-sys-color-secondary);
+  --ui-comp-button-text-secondary-default: var(--ui-sys-color-on-secondary);
+  --ui-comp-button-bg-secondary-hover: var(--ui-sys-color-secondary-hover);
+  --ui-comp-button-text-secondary-hover: var(--ui-sys-color-on-secondary);
+  --ui-comp-button-bg-secondary-focus: var(--ui-sys-color-secondary);
+  --ui-comp-button-text-secondary-focus: var(--ui-sys-color-on-secondary);
+  --ui-comp-button-bg-secondary-active: var(--ui-sys-color-secondary-hover);
+  --ui-comp-button-text-secondary-active: var(--ui-sys-color-on-secondary);
+  --ui-comp-button-bg-secondary-disabled: var(--ui-sys-color-disabled);
+  --ui-comp-button-text-secondary-disabled: var(--ui-sys-color-on-disabled);
+  --ui-comp-button-bg-ghost-default: transparent;
+  --ui-comp-button-text-ghost-default: var(--ui-sys-color-on-surface);
+  --ui-comp-button-bg-ghost-hover: var(--ui-sys-color-secondary);
+  --ui-comp-button-text-ghost-hover: var(--ui-sys-color-on-surface);
+  --ui-comp-button-bg-ghost-focus: transparent;
+  --ui-comp-button-text-ghost-focus: var(--ui-sys-color-on-surface);
+  --ui-comp-button-bg-ghost-active: var(--ui-sys-color-secondary);
+  --ui-comp-button-text-ghost-active: var(--ui-sys-color-on-surface);
+  --ui-comp-button-bg-ghost-disabled: transparent;
+  --ui-comp-button-text-ghost-disabled: var(--ui-sys-color-on-disabled);
+  --ui-comp-button-bg-danger-default: transparent;
+  --ui-comp-button-text-danger-default: var(--ui-sys-color-error);
+  --ui-comp-button-bg-danger-hover: var(--ui-sys-color-error-container);
+  --ui-comp-button-text-danger-hover: var(--ui-sys-color-error);
+  --ui-comp-button-bg-danger-focus: transparent;
+  --ui-comp-button-text-danger-focus: var(--ui-sys-color-error);
+  --ui-comp-button-bg-danger-active: var(--ui-sys-color-error-container);
+  --ui-comp-button-text-danger-active: var(--ui-sys-color-error);
+  --ui-comp-button-bg-danger-disabled: transparent;
+  --ui-comp-button-text-danger-disabled: var(--ui-sys-color-on-disabled);
+  --ui-comp-button-shadow-focus: 0 0 0 var(--ui-sys-focus-ring-width) var(--ui-sys-color-surface), 0 0 0 calc(var(--ui-sys-focus-ring-width) * 2) var(--ui-sys-color-outline);
+
+  /* === COMP: Field === */
+  --ui-comp-field-padding-x: var(--ui-sys-spacing-small);
+  --ui-comp-field-radius: var(--ui-sys-shape-corner-small);
+  --ui-comp-field-size: var(--ui-sys-size-control);
+  --ui-comp-field-font-size: var(--ui-sys-font-size-body-medium);
+  --ui-comp-field-bg-default: var(--ui-sys-color-surface);
+  --ui-comp-field-text-default: var(--ui-sys-color-on-surface);
+  --ui-comp-field-border-default: var(--ui-sys-color-outline-control);
+  --ui-comp-field-bg-hover: var(--ui-sys-color-surface);
+  --ui-comp-field-text-hover: var(--ui-sys-color-on-surface);
+  --ui-comp-field-border-hover: var(--ui-sys-color-on-surface-variant);
+  --ui-comp-field-bg-focus: var(--ui-sys-color-surface);
+  --ui-comp-field-text-focus: var(--ui-sys-color-on-surface);
+  --ui-comp-field-border-focus: var(--ui-sys-color-primary);
+  --ui-comp-field-bg-disabled: var(--ui-sys-color-disabled);
+  --ui-comp-field-text-disabled: var(--ui-sys-color-on-disabled);
+  --ui-comp-field-border-disabled: var(--ui-sys-color-outline-variant);
+  --ui-comp-field-bg-error: var(--ui-sys-color-surface);
+  --ui-comp-field-text-error: var(--ui-sys-color-on-surface);
+  --ui-comp-field-border-error: var(--ui-sys-color-error);
+  --ui-comp-field-text-label: var(--ui-sys-color-on-surface-variant);
+  --ui-comp-field-text-message-error: var(--ui-sys-color-error);
+  --ui-comp-field-shadow-focus: 0 0 0 var(--ui-sys-focus-ring-width) var(--ui-sys-color-primary-container);
+
+  /* === COMP: Role（角色標籤，與 Chrome 分頁群組同色）=== */
+  --ui-comp-role-padding-x: var(--ui-sys-spacing-small);
+  --ui-comp-role-padding-y: var(--ui-sys-spacing-xxs);
+  --ui-comp-role-size: var(--ui-sys-icon-size-large);
+  --ui-comp-role-radius: var(--ui-sys-shape-corner-medium);
+  --ui-comp-role-font-size: var(--ui-sys-font-size-label-medium);
+  --ui-comp-role-font-weight: var(--ui-sys-font-weight-strong);
+  --ui-comp-role-bg-grey: var(--ui-sys-color-role-grey);
+  --ui-comp-role-text-grey: var(--ui-sys-color-on-role-grey);
+  --ui-comp-role-bg-blue: var(--ui-sys-color-role-blue);
+  --ui-comp-role-text-blue: var(--ui-sys-color-on-role-blue);
+  --ui-comp-role-bg-red: var(--ui-sys-color-role-red);
+  --ui-comp-role-text-red: var(--ui-sys-color-on-role-red);
+  --ui-comp-role-bg-yellow: var(--ui-sys-color-role-yellow);
+  --ui-comp-role-text-yellow: var(--ui-sys-color-on-role-yellow);
+  --ui-comp-role-bg-green: var(--ui-sys-color-role-green);
+  --ui-comp-role-text-green: var(--ui-sys-color-on-role-green);
+  --ui-comp-role-bg-pink: var(--ui-sys-color-role-pink);
+  --ui-comp-role-text-pink: var(--ui-sys-color-on-role-pink);
+  --ui-comp-role-bg-purple: var(--ui-sys-color-role-purple);
+  --ui-comp-role-text-purple: var(--ui-sys-color-on-role-purple);
+  --ui-comp-role-bg-cyan: var(--ui-sys-color-role-cyan);
+  --ui-comp-role-text-cyan: var(--ui-sys-color-on-role-cyan);
+  --ui-comp-role-bg-orange: var(--ui-sys-color-role-orange);
+  --ui-comp-role-text-orange: var(--ui-sys-color-on-role-orange);
+
+  /* === COMP: Row（視窗中的一個角色）=== */
+  --ui-comp-row-bg-default: transparent;
+  --ui-comp-row-bg-hover: var(--ui-sys-color-secondary-container);
+  --ui-comp-row-bg-focus: var(--ui-sys-color-secondary-container);
+  --ui-comp-row-bg-active: var(--ui-sys-color-secondary);
+  --ui-comp-row-bg-disabled: transparent;
+  --ui-comp-row-bg-current: var(--ui-sys-color-secondary);
+  --ui-comp-row-dot-bg: var(--ui-sys-color-on-surface-variant);
+  --ui-comp-row-badge-border-waiting: var(--ui-sys-color-on-surface);
+  --ui-comp-row-badge-bg-current: var(--ui-sys-color-primary);
+  --ui-comp-row-badge-text-current: var(--ui-sys-color-on-primary);
+  --ui-comp-row-text-default: var(--ui-sys-color-on-surface);
+  --ui-comp-row-text-meta: var(--ui-sys-color-on-surface-variant);
+  --ui-comp-row-text-disabled: var(--ui-sys-color-on-disabled);
+  --ui-comp-row-size: var(--ui-sys-size-row);
+  --ui-comp-row-radius: var(--ui-sys-shape-corner-medium);
+  --ui-comp-row-padding-x: var(--ui-sys-spacing-small);
+
+  /* === COMP: Panel（管理頁的網站區塊）=== */
+  --ui-comp-panel-bg: var(--ui-sys-color-surface);
+  --ui-comp-panel-border: var(--ui-sys-color-outline-variant);
+  --ui-comp-panel-radius: var(--ui-sys-shape-corner-large);
+  --ui-comp-panel-padding: var(--ui-sys-spacing-extra-large);
+
+  /* === COMP: Note（列上的提醒）=== */
+  --ui-comp-note-bg: var(--ui-sys-color-error-container);
+  --ui-comp-note-text: var(--ui-sys-color-on-error-container);
+  --ui-comp-note-radius: var(--ui-sys-shape-corner-small);
+
+  /* === COMP: Menu === */
+  --ui-comp-menu-bg: var(--ui-sys-color-surface);
+  --ui-comp-menu-text: var(--ui-sys-color-on-surface);
+  --ui-comp-menu-border: var(--ui-sys-color-outline-variant);
+  --ui-comp-menu-radius: var(--ui-sys-shape-corner-medium);
+  --ui-comp-menu-padding: var(--ui-sys-spacing-extra-small);
+  --ui-comp-menu-shadow: var(--ui-sys-elevation-menu);
+}

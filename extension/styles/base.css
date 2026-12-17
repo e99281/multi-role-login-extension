@@ -1,0 +1,44 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--ui-sys-color-surface);
+  color: var(--ui-sys-color-on-surface);
+  font: var(--ui-sys-font-weight-default) var(--ui-sys-font-size-body-medium) / var(--ui-sys-font-line-height-body-medium) var(--ui-sys-font-family-default);
+}
+h1, h2, p { margin: 0; }
+h2 { font-size: var(--ui-sys-font-size-headline-small); font-weight: var(--ui-sys-font-weight-strong); line-height: var(--ui-sys-font-line-height-headline-small); }
+.meta { color: var(--ui-sys-color-on-surface-variant); }
+
+.button {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  min-height: var(--ui-comp-button-size); padding: 0 var(--ui-comp-button-padding-x);
+  border: 0; border-radius: var(--ui-comp-button-radius); cursor: pointer;
+  font: inherit; font-size: var(--ui-comp-button-font-size); font-weight: var(--ui-comp-button-font-weight);
+  background: var(--bg); color: var(--fg);
+}
+.button:hover, .button:active { background: var(--bg-hover); }
+.button:focus-visible { outline: none; box-shadow: var(--ui-comp-button-shadow-focus); }
+.button:disabled { background: var(--bg-disabled); color: var(--ui-comp-button-text-primary-disabled); cursor: default; }
+.button.primary { --bg: var(--ui-comp-button-bg-primary-default); --bg-hover: var(--ui-comp-button-bg-primary-hover); --bg-disabled: var(--ui-comp-button-bg-primary-disabled); --fg: var(--ui-comp-button-text-primary-default); }
+.button.secondary { --bg: var(--ui-comp-button-bg-secondary-default); --bg-hover: var(--ui-comp-button-bg-secondary-hover); --bg-disabled: var(--ui-comp-button-bg-secondary-disabled); --fg: var(--ui-comp-button-text-secondary-default); }
+.button.ghost { --bg: var(--ui-comp-button-bg-ghost-default); --bg-hover: var(--ui-comp-button-bg-ghost-hover); --bg-disabled: var(--ui-comp-button-bg-ghost-disabled); --fg: var(--ui-comp-button-text-ghost-default); }
+.button.danger { --bg: var(--ui-comp-button-bg-danger-default); --bg-hover: var(--ui-comp-button-bg-danger-hover); --bg-disabled: var(--ui-comp-button-bg-danger-disabled); --fg: var(--ui-comp-button-text-danger-default); }
+.button.icon { width: var(--ui-comp-button-size); padding: 0; }
+.button.icon svg { width: var(--ui-comp-button-icon-size); height: var(--ui-comp-button-icon-size); }
+
+/* 角色標記，與分頁圖示同樣是「顏色＋第一個字」 */
+.role {
+  display: inline-grid; place-items: center; flex: none; width: var(--ui-comp-role-size); height: var(--ui-comp-role-size);
+  border-radius: var(--ui-comp-role-radius); font-size: var(--ui-comp-role-font-size); font-weight: var(--ui-comp-role-font-weight);
+}
+.sr-only { position: absolute; clip-path: inset(50%); white-space: nowrap; }
+[data-color=grey] { background: var(--ui-comp-role-bg-grey); color: var(--ui-comp-role-text-grey); }
+[data-color=blue] { background: var(--ui-comp-role-bg-blue); color: var(--ui-comp-role-text-blue); }
+[data-color=red] { background: var(--ui-comp-role-bg-red); color: var(--ui-comp-role-text-red); }
+[data-color=yellow] { background: var(--ui-comp-role-bg-yellow); color: var(--ui-comp-role-text-yellow); }
+[data-color=green] { background: var(--ui-comp-role-bg-green); color: var(--ui-comp-role-text-green); }
+[data-color=pink] { background: var(--ui-comp-role-bg-pink); color: var(--ui-comp-role-text-pink); }
+[data-color=purple] { background: var(--ui-comp-role-bg-purple); color: var(--ui-comp-role-text-purple); }
+[data-color=cyan] { background: var(--ui-comp-role-bg-cyan); color: var(--ui-comp-role-text-cyan); }
+[data-color=orange] { background: var(--ui-comp-role-bg-orange); color: var(--ui-comp-role-text-orange); }

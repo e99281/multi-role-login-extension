@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>管理角色 - 分身登入</title>
+  <link rel="icon" href="icons/48.png">
+  <link rel="stylesheet" href="styles/design-token.css">
+  <link rel="stylesheet" href="styles/comp-tokens.css">
+  <link rel="stylesheet" href="styles/base.css">
+  <link rel="stylesheet" href="styles/manage.css">
+</head>
+<body>
+  <main>
+    <header class="top">
+      <div>
+        <h1>管理角色</h1>
+        <p class="meta">帳號密碼以未加密的形式存在這台電腦的 Chrome 裡，不會上傳或同步。請只放測試帳號。</p>
+      </div>
+      <button class="button secondary" id="add-site">新增網站</button>
+    </header>
+    <label class="field grouping">分頁群組
+      <select id="grouping">
+        <option value="site">同網站的角色放一組</option>
+        <option value="role">每個角色一組</option>
+      </select>
+    </label>
+    <div id="sites"></div>
+  </main>
+
+  <template id="site">
+    <form class="site" novalidate autocomplete="off">
+      <button type="button" class="toggle" aria-expanded="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg><h2></h2><span class="summary meta"></span></button>
+      <div class="site-body">
+      <div class="site-fields">
+        <label class="field">網站名稱<input name="name" placeholder="訂單後台（測試機）"><span class="error"></span></label>
+        <label class="field">登入頁網址<input name="loginUrl" inputmode="url" placeholder="https://staging.example.com/login"><span class="error"></span></label>
+        <label class="field">登入表單網域（選填）<input name="formOrigin" inputmode="url" placeholder="登入頁會轉到別的網域時才填"><span class="error"></span></label>
+      </div>
+      <div class="account-table">
+      <div class="account-head" aria-hidden="true"><span>顏色</span><span>角色</span><span>帳號</span><span>密碼</span></div>
+      <div class="accounts" role="group" aria-label="角色"></div>
+      </div>
+      <div class="paste" hidden>
+        <label class="field">從試算表複製整列貼上，每列一個角色。帳號相同的會更新，留空的欄位不變
+          <textarea class="paste-text" rows="7" spellcheck="false" placeholder="倉儲&#9;account_01&#9;倉儲承辦01"></textarea>
+        </label>
+        <div class="paste-foot">
+          <label class="field">新角色的共用密碼（選填）<input class="paste-password" type="password" autocomplete="new-password"></label>
+          <button type="button" class="button secondary paste-add">加入清單</button>
+        </div>
+      </div>
+      <div class="paste copy" hidden>
+        <p class="meta">複製後可以貼到試算表修改，再用「貼上多筆」貼回來。</p>
+        <div class="paste-foot">
+          <button type="button" class="button secondary copy-rows">複製到剪貼簿</button>
+          <label class="check"><input type="checkbox" class="copy-password"> 包含密碼</label>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="button secondary add-account">新增角色</button>
+        <button type="button" class="button ghost paste-open" aria-expanded="false">貼上多筆</button>
+        <button type="button" class="button ghost icon more-open" aria-label="更多" title="更多"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.500"/><circle cx="8" cy="8" r="1.500"/><circle cx="13" cy="8" r="1.500"/></svg></button>
+        <div class="menu more" popover>
+          <button type="button" class="copy-open">複製清單</button>
+          <button type="button" class="copy-claude">複製給 Claude 的說明</button>
+          <hr>
+          <button type="button" class="remove-site">刪除網站</button>
+        </div>
+        <span class="saved meta" role="status"></span>
+        <button type="submit" class="button primary">儲存</button>
+      </div>
+      </div>
+    </form>
+  </template>
+  <template id="account">
+    <div class="account" role="group">
+      <div class="field">
+        <span class="label">顏色</span>
+        <button type="button" class="swatch" title="更換顏色"><span class="role" aria-hidden="true"></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 6.500 3 3 3-3"/></svg></button>
+        <div class="menu colors" popover role="group" aria-label="選擇顏色"></div>
+        <input type="hidden" name="color">
+      </div>
+      <label class="field"><span class="label">角色</span><input name="role" placeholder="管理員"><span class="error"></span></label>
+      <label class="field"><span class="label">帳號</span><input name="username" autocomplete="off" spellcheck="false"><span class="error"></span></label>
+      <label class="field"><span class="label">密碼</span><input name="password" type="password" autocomplete="new-password"><span class="error"></span></label>
+      <button type="button" class="button ghost icon show" aria-label="顯示密碼" title="顯示密碼"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8S4 3.5 8 3.5 14.500 8 14.500 8 12 12.500 8 12.500 1.500 8 1.500 8Z"/><circle cx="8" cy="8" r="2"/><path class="slash" d="M3 13 13 3"/></svg></button>
+      <button type="button" class="button ghost icon remove" title="刪除角色"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.500 4.500h11M6 4.500V3h4v1.500M4 4.500l.6 8.500h6.800l.6-8.500M6.700 7v3.500M9.300 7v3.500"/></svg></button>
+      <button type="button" class="button secondary undo" hidden>復原</button>
+    </div>
+  </template>
+  <script type="module" src="manage.js"></script>
+</body>
+</html>

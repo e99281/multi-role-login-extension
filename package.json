@@ -1,0 +1,14 @@
+{
+  "name": "multi-role-login",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@10.26.2",
+  "scripts": {
+    "demo": "node test/server.mjs",
+    "test": "node --test test/cookies.test.mjs && node test/e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.50.0"
+  }
+}

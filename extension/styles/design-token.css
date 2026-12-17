@@ -1,0 +1,209 @@
+/* design-token.css：REF＋SYS。REF 只放原始值；SYS 只引用 REF。
+ * 設計原則：介面用中性色，彩色只代表「角色」，色值取自 Chrome 分頁群組，讓清單與分頁列同色。
+ * 載入順序：本檔 → comp-tokens.css → 頁面樣式 */
+:root {
+  color-scheme: light dark;
+
+  /* -- REF: Color -- */
+  --ui-ref-color-neutral-50: #f7f7f8;
+  --ui-ref-color-neutral-100: #eeeef0;
+  --ui-ref-color-neutral-200: #dfdfe3;
+  --ui-ref-color-neutral-300: #c6c6cc;
+  --ui-ref-color-neutral-400: #9a9aa3;
+  --ui-ref-color-neutral-450: #8c8c96;
+  --ui-ref-color-neutral-500: #73737d;
+  --ui-ref-color-neutral-600: #575760;
+  --ui-ref-color-neutral-700: #424249;
+  --ui-ref-color-neutral-800: #2d2d32;
+  --ui-ref-color-neutral-900: #1f1f23;
+  --ui-ref-color-neutral-950: #151518;
+  --ui-ref-color-white: #ffffff;
+  --ui-ref-color-grey-300: #dadce0;
+  --ui-ref-color-grey-600: #5f6368;
+  --ui-ref-color-blue-300: #8ab4f8;
+  --ui-ref-color-blue-600: #1a73e8;
+  --ui-ref-color-red-300: #f28b82;
+  --ui-ref-color-red-600: #d93025;
+  --ui-ref-color-yellow-300: #fdd663;
+  --ui-ref-color-yellow-600: #f9ab00;
+  --ui-ref-color-green-300: #81c995;
+  --ui-ref-color-green-600: #188038;
+  --ui-ref-color-pink-300: #ff8bcb;
+  --ui-ref-color-pink-600: #d01884;
+  --ui-ref-color-purple-300: #c58af9;
+  --ui-ref-color-purple-600: #a142f4;
+  --ui-ref-color-cyan-300: #78d9ec;
+  --ui-ref-color-cyan-600: #007b83;
+  --ui-ref-color-orange-300: #fcad70;
+  --ui-ref-color-orange-600: #fa903e;
+  --ui-ref-color-red-50: #fdecea;
+  --ui-ref-color-red-700: #b3261e;
+  --ui-ref-color-red-950: #4a1511;
+
+  /* -- REF: Spacing / Radius / Border / Sizing -- */
+  --ui-ref-spacing-2: 2px;
+  --ui-ref-spacing-4: 4px;
+  --ui-ref-spacing-8: 8px;
+  --ui-ref-spacing-12: 12px;
+  --ui-ref-spacing-16: 16px;
+  --ui-ref-spacing-24: 24px;
+  --ui-ref-spacing-40: 40px;
+  --ui-ref-radius-4: 4px;
+  --ui-ref-radius-8: 8px;
+  --ui-ref-radius-12: 12px;
+  --ui-ref-border-width-1: 1px;
+  --ui-ref-border-width-2: 2px;
+  --ui-ref-sizing-16: 16px;
+  --ui-ref-sizing-8: 8px;
+  --ui-ref-sizing-20: 20px;
+  --ui-ref-sizing-24: 24px;
+  --ui-ref-sizing-32: 32px;
+  --ui-ref-sizing-40: 40px;
+  --ui-ref-sizing-360: 360px;
+  --ui-ref-sizing-880: 880px;
+
+  /* -- REF: Shadow -- */
+  --ui-ref-shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.14);
+  --ui-ref-shadow-dark-menu: 0 8px 24px rgba(0, 0, 0, 0.6);
+
+  /* -- REF: Font -- */
+  --ui-ref-font-size-12: 12px;
+  --ui-ref-font-size-13: 13px;
+  --ui-ref-font-size-15: 15px;
+  --ui-ref-font-size-22: 22px;
+  --ui-ref-font-weight-regular: 400;
+  --ui-ref-font-weight-medium: 500;
+  --ui-ref-font-weight-semibold: 600;
+  --ui-ref-font-line-height-130: 1.3;
+  --ui-ref-font-line-height-150: 1.5;
+  --ui-ref-font-family-sans: system-ui, "PingFang TC", "Microsoft JhengHei", sans-serif;
+
+  /* -- SYS: Color -- */
+  --ui-sys-color-primary: var(--ui-ref-color-neutral-900);
+  --ui-sys-color-primary-hover: var(--ui-ref-color-neutral-700);
+  --ui-sys-color-primary-container: var(--ui-ref-color-neutral-300);
+  --ui-sys-color-on-primary: var(--ui-ref-color-white);
+  --ui-sys-color-on-primary-container: var(--ui-ref-color-neutral-900);
+  --ui-sys-color-secondary: var(--ui-ref-color-neutral-100);
+  --ui-sys-color-secondary-hover: var(--ui-ref-color-neutral-200);
+  --ui-sys-color-secondary-container: var(--ui-ref-color-neutral-50);
+  --ui-sys-color-on-secondary: var(--ui-ref-color-neutral-900);
+  --ui-sys-color-on-secondary-container: var(--ui-ref-color-neutral-700);
+  --ui-sys-color-error: var(--ui-ref-color-red-700);
+  --ui-sys-color-error-hover: var(--ui-ref-color-red-950);
+  --ui-sys-color-error-container: var(--ui-ref-color-red-50);
+  --ui-sys-color-on-error: var(--ui-ref-color-white);
+  --ui-sys-color-on-error-container: var(--ui-ref-color-red-950);
+  --ui-sys-color-surface: var(--ui-ref-color-white);
+  --ui-sys-color-on-surface: var(--ui-ref-color-neutral-900);
+  --ui-sys-color-surface-variant: var(--ui-ref-color-neutral-50);
+  --ui-sys-color-on-surface-variant: var(--ui-ref-color-neutral-600);
+  --ui-sys-color-outline: var(--ui-ref-color-neutral-500);
+  --ui-sys-color-outline-variant: var(--ui-ref-color-neutral-200);
+  --ui-sys-color-outline-control: var(--ui-ref-color-neutral-450); /* 輸入框框線，對比至少 3:1 */
+  --ui-sys-color-disabled: var(--ui-ref-color-neutral-100);
+  --ui-sys-color-on-disabled: var(--ui-ref-color-neutral-400);
+  --ui-sys-color-role-grey: var(--ui-ref-color-grey-600);
+  --ui-sys-color-on-role-grey: var(--ui-ref-color-white);
+  --ui-sys-color-role-blue: var(--ui-ref-color-blue-600);
+  --ui-sys-color-on-role-blue: var(--ui-ref-color-white);
+  --ui-sys-color-role-red: var(--ui-ref-color-red-600);
+  --ui-sys-color-on-role-red: var(--ui-ref-color-white);
+  --ui-sys-color-role-yellow: var(--ui-ref-color-yellow-600);
+  --ui-sys-color-on-role-yellow: var(--ui-ref-color-neutral-950);
+  --ui-sys-color-role-green: var(--ui-ref-color-green-600);
+  --ui-sys-color-on-role-green: var(--ui-ref-color-white);
+  --ui-sys-color-role-pink: var(--ui-ref-color-pink-600);
+  --ui-sys-color-on-role-pink: var(--ui-ref-color-white);
+  --ui-sys-color-role-purple: var(--ui-ref-color-purple-600);
+  --ui-sys-color-on-role-purple: var(--ui-ref-color-white);
+  --ui-sys-color-role-cyan: var(--ui-ref-color-cyan-600);
+  --ui-sys-color-on-role-cyan: var(--ui-ref-color-white);
+  --ui-sys-color-role-orange: var(--ui-ref-color-orange-600);
+  --ui-sys-color-on-role-orange: var(--ui-ref-color-neutral-950);
+
+  /* -- SYS: Spacing / Shape / Font / 其他 -- */
+  --ui-sys-spacing-xxs: var(--ui-ref-spacing-2);
+  --ui-sys-spacing-extra-small: var(--ui-ref-spacing-4);
+  --ui-sys-spacing-small: var(--ui-ref-spacing-8);
+  --ui-sys-spacing-medium: var(--ui-ref-spacing-12);
+  --ui-sys-spacing-large: var(--ui-ref-spacing-16);
+  --ui-sys-spacing-extra-large: var(--ui-ref-spacing-24);
+  --ui-sys-spacing-section: var(--ui-ref-spacing-40);
+  --ui-sys-shape-corner-small: var(--ui-ref-radius-4);
+  --ui-sys-shape-corner-medium: var(--ui-ref-radius-8);
+  --ui-sys-shape-corner-large: var(--ui-ref-radius-12);
+  --ui-sys-font-family-default: var(--ui-ref-font-family-sans);
+  --ui-sys-font-weight-default: var(--ui-ref-font-weight-regular);
+  --ui-sys-font-weight-emphasis: var(--ui-ref-font-weight-medium);
+  --ui-sys-font-weight-strong: var(--ui-ref-font-weight-semibold);
+  --ui-sys-font-size-headline-medium: var(--ui-ref-font-size-22);
+  --ui-sys-font-line-height-headline-medium: var(--ui-ref-font-line-height-130);
+  --ui-sys-font-size-headline-small: var(--ui-ref-font-size-15);
+  --ui-sys-font-line-height-headline-small: var(--ui-ref-font-line-height-130);
+  --ui-sys-font-size-body-medium: var(--ui-ref-font-size-13);
+  --ui-sys-font-line-height-body-medium: var(--ui-ref-font-line-height-150);
+  --ui-sys-font-size-label-medium: var(--ui-ref-font-size-13);
+  --ui-sys-font-line-height-label-medium: var(--ui-ref-font-line-height-130);
+  --ui-sys-font-size-label-small: var(--ui-ref-font-size-12);
+  --ui-sys-font-line-height-label-small: var(--ui-ref-font-line-height-130);
+  --ui-sys-icon-size-small: var(--ui-ref-sizing-16);
+  --ui-sys-icon-size-medium: var(--ui-ref-sizing-20);
+  --ui-sys-icon-size-large: var(--ui-ref-sizing-24);
+  --ui-sys-size-dot: var(--ui-ref-sizing-8);
+  --ui-sys-size-control: var(--ui-ref-sizing-32);
+  --ui-sys-size-row: var(--ui-ref-sizing-40);
+  --ui-sys-size-popup: var(--ui-ref-sizing-360);
+  --ui-sys-size-page: var(--ui-ref-sizing-880);
+  --ui-sys-border-width-default: var(--ui-ref-border-width-1);
+  --ui-sys-elevation-menu: var(--ui-ref-shadow-menu);
+  --ui-sys-focus-ring-width: var(--ui-ref-border-width-2);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ui-sys-elevation-menu: var(--ui-ref-shadow-dark-menu);
+    --ui-sys-color-primary: var(--ui-ref-color-neutral-100);
+    --ui-sys-color-primary-hover: var(--ui-ref-color-white);
+    --ui-sys-color-primary-container: var(--ui-ref-color-neutral-600);
+    --ui-sys-color-on-primary: var(--ui-ref-color-neutral-900);
+    --ui-sys-color-on-primary-container: var(--ui-ref-color-neutral-50);
+    --ui-sys-color-secondary: var(--ui-ref-color-neutral-700);
+    --ui-sys-color-secondary-hover: var(--ui-ref-color-neutral-600);
+    --ui-sys-color-secondary-container: var(--ui-ref-color-neutral-800);
+    --ui-sys-color-on-secondary: var(--ui-ref-color-neutral-50);
+    --ui-sys-color-on-secondary-container: var(--ui-ref-color-neutral-200);
+    --ui-sys-color-error: var(--ui-ref-color-red-300);
+    --ui-sys-color-error-hover: var(--ui-ref-color-red-50);
+    --ui-sys-color-error-container: var(--ui-ref-color-red-950);
+    --ui-sys-color-on-error: var(--ui-ref-color-neutral-950);
+    --ui-sys-color-on-error-container: var(--ui-ref-color-red-50);
+    --ui-sys-color-surface: var(--ui-ref-color-neutral-900);
+    --ui-sys-color-on-surface: var(--ui-ref-color-neutral-50);
+    --ui-sys-color-surface-variant: var(--ui-ref-color-neutral-950);
+    --ui-sys-color-on-surface-variant: var(--ui-ref-color-neutral-400);
+    --ui-sys-color-outline: var(--ui-ref-color-neutral-500);
+    --ui-sys-color-outline-variant: var(--ui-ref-color-neutral-700);
+    --ui-sys-color-outline-control: var(--ui-ref-color-neutral-500);
+    --ui-sys-color-disabled: var(--ui-ref-color-neutral-800);
+    --ui-sys-color-on-disabled: var(--ui-ref-color-neutral-500);
+    --ui-sys-color-role-grey: var(--ui-ref-color-grey-300);
+    --ui-sys-color-on-role-grey: var(--ui-ref-color-neutral-950);
+    --ui-sys-color-role-blue: var(--ui-ref-color-blue-300);
+    --ui-sys-color-on-role-blue: var(--ui-ref-color-neutral-950);
+    --ui-sys-color-role-red: var(--ui-ref-color-red-300);
+    --ui-sys-color-on-role-red: var(--ui-ref-color-neutral-950);
+    --ui-sys-color-role-yellow: var(--ui-ref-color-yellow-300);
+    --ui-sys-color-on-role-yellow: var(--ui-ref-color-neutral-950);
+    --ui-sys-color-role-green: var(--ui-ref-color-green-300);
+    --ui-sys-color-on-role-green: var(--ui-ref-color-neutral-950);
+    --ui-sys-color-role-pink: var(--ui-ref-color-pink-300);
+    --ui-sys-color-on-role-pink: var(--ui-ref-color-neutral-950);
+    --ui-sys-color-role-purple: var(--ui-ref-color-purple-300);
+    --ui-sys-color-on-role-purple: var(--ui-ref-color-neutral-950);
+    --ui-sys-color-role-cyan: var(--ui-ref-color-cyan-300);
+    --ui-sys-color-on-role-cyan: var(--ui-ref-color-neutral-950);
+    --ui-sys-color-role-orange: var(--ui-ref-color-orange-300);
+    --ui-sys-color-on-role-orange: var(--ui-ref-color-neutral-950);
+  }
+}

@@ -1,0 +1,39 @@
+body { width: var(--ui-sys-size-popup); }
+main { display: grid; gap: var(--ui-sys-spacing-large); padding: var(--ui-sys-spacing-large) var(--ui-sys-spacing-small) var(--ui-sys-spacing-small); }
+.site header { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-sys-spacing-small); padding: 0 var(--ui-comp-row-padding-x) var(--ui-sys-spacing-extra-small) 0; }
+.toggle { display: flex; align-items: center; gap: var(--ui-sys-spacing-extra-small); min-width: 0; padding: var(--ui-sys-spacing-extra-small); border: 0; border-radius: var(--ui-comp-row-radius); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.toggle:hover { background: var(--ui-comp-row-bg-hover); }
+.toggle:focus-visible { outline: none; box-shadow: var(--ui-comp-button-shadow-focus); }
+.toggle svg { flex: none; width: var(--ui-comp-button-icon-size); height: var(--ui-comp-button-icon-size); }
+.toggle[aria-expanded=true] svg { transform: rotate(90deg); }
+.toggle > span { min-width: 0; }
+.toggle .host { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ul { margin: 0; padding: 0; list-style: none; }
+li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ui-sys-spacing-extra-small); }
+.row {
+  display: flex; align-items: center; gap: var(--ui-sys-spacing-small); min-width: 0; min-height: var(--ui-comp-row-size);
+  padding: 0 var(--ui-comp-row-padding-x); border: 0; border-radius: var(--ui-comp-row-radius); cursor: pointer;
+  background: var(--ui-comp-row-bg-default); color: var(--ui-comp-row-text-default); font: inherit; text-align: start;
+}
+.row[aria-current] { background: var(--ui-comp-row-bg-current); }
+.row[aria-current] .name { font-weight: var(--ui-sys-font-weight-strong); }
+.row[aria-current] .status { padding: var(--ui-comp-role-padding-y) var(--ui-comp-role-padding-x); border-radius: var(--ui-comp-role-radius); background: var(--ui-comp-row-badge-bg-current); color: var(--ui-comp-row-badge-text-current); font-weight: var(--ui-comp-role-font-weight); }
+/* 已開啟：一個小點就夠，不必每列重複文字 */
+.dot { display: block; width: var(--ui-sys-size-dot); height: var(--ui-sys-size-dot); border-radius: 50%; background: var(--ui-comp-row-dot-bg); }
+.status.waiting { padding: var(--ui-comp-role-padding-y) var(--ui-comp-role-padding-x); border: var(--ui-sys-border-width-default) solid var(--ui-comp-row-badge-border-waiting); border-radius: var(--ui-comp-role-radius); color: var(--ui-comp-row-text-default); }
+.row:not([aria-current]):hover { background: var(--ui-comp-row-bg-hover); }
+.row:active { background: var(--ui-comp-row-bg-active); }
+.row:focus-visible { outline: none; box-shadow: var(--ui-comp-button-shadow-focus); }
+.who { flex: 1; display: grid; min-width: 0; }
+.name, .user { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: var(--ui-sys-font-line-height-label-small); }
+.user { color: var(--ui-comp-row-text-meta); font-size: var(--ui-sys-font-size-label-small); }
+.status { flex: none; color: var(--ui-comp-row-text-meta); }
+/* 重新登入會登出角色，平常收起來，避免誤按 */
+.relogin { opacity: 0; }
+li:hover .relogin, li:focus-within .relogin, .relogin[aria-expanded=true] { opacity: 1; }
+.confirm { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--ui-sys-spacing-small); padding: var(--ui-sys-spacing-extra-small) var(--ui-comp-row-padding-x) var(--ui-sys-spacing-medium); }
+.confirm p { flex-basis: 100%; }
+.note { grid-column: 1 / -1; margin: var(--ui-sys-spacing-extra-small) var(--ui-comp-row-padding-x) var(--ui-sys-spacing-small); padding: var(--ui-sys-spacing-small); border-radius: var(--ui-comp-note-radius); background: var(--ui-comp-note-bg); color: var(--ui-comp-note-text); }
+.empty { display: grid; gap: var(--ui-sys-spacing-extra-small); padding: 0 var(--ui-comp-row-padding-x); }
+footer { display: flex; justify-content: space-between; gap: var(--ui-sys-spacing-small); padding: var(--ui-sys-spacing-small) var(--ui-sys-spacing-large) var(--ui-sys-spacing-medium); }
+#manage { margin-inline-start: auto; }
