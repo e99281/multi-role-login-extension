@@ -1,3 +1,4 @@
+import { makeBackup, mergeBackup } from './lib/backup.js';
 import { formatRows, parseRows } from './lib/import.js';
 import { COLORS, COLOR_NAMES, getGrouping, getSites, newId, normalizeUrl, ROLE_PARAM, roleUrl, saveGrouping, saveSites } from './lib/store.js';
 
@@ -48,6 +49,10 @@ function accountEl(account = {}) {
   el.setColor(account.color ?? COLORS[0]);
   for (const name of ['role', 'username', 'password']) $(`[name=${name}]`, el).value = account[name] ?? '';
   const password = $('[name=password]', el);
+  if (account.id && account.username && !account.password) { // 例如匯入了不含密碼的備份
+    password.setAttribute('aria-invalid', 'true');
+    password.nextElementSibling.textContent = '請補上密碼';
+  }
   const show = $('.show', el);
   const reveal = (visible) => {
     password.type = visible ? 'text' : 'password';
@@ -162,7 +167,9 @@ function siteEl(site) {
   toggle.refresh = () => {
     $('h2', el).textContent = value(el, 'name').trim() || '新網站';
     const count = rowsNow().length;
-    $('.summary', el).textContent = toggle.ariaExpanded === 'true' ? '' : `${count} 個角色${el.dataset.dirty ? '，尚未儲存' : ''}`;
+    const missing = rowsNow().filter((row) => !value(row, 'password')).length;
+    $('.summary', el).textContent = toggle.ariaExpanded === 'true' ? ''
+      : `${count} 個角色${missing ? `，${missing} 個缺密碼` : ''}${el.dataset.dirty ? '，尚未儲存' : ''}`;
   };
   el.expand = (open) => { toggle.ariaExpanded = String(open); $('.site-body', el).hidden = !open; toggle.refresh(); };
   toggle.onclick = () => el.expand($('.site-body', el).hidden);
@@ -294,6 +301,54 @@ const grouping = $('#grouping');
 grouping.value = await getGrouping();
 grouping.onchange = () => saveGrouping(grouping.value);
 $('#add-site').onclick = () => addSite();
+
+// ── 整體備份與還原 ───────────────────────────────────────────
+const backupStatus = $('#backup-status');
+attachMenu($('#backup-open'), $('.backup'));
+$('#export').onclick = async () => {
+  const withPassword = $('#backup-password').checked;
+  const data = makeBackup(await getSites(), await getGrouping(), withPassword);
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  Object.assign(document.createElement('a'), { href: url, download: `分身登入-備份-${new Date().toLocaleDateString('sv')}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  $('#backup-password').checked = false;
+  const roles = data.sites.reduce((n, s) => n + s.accounts.length, 0);
+  backupStatus.textContent = `已匯出 ${data.sites.length} 個網站、${roles} 個角色，${withPassword ? '包含密碼，請妥善保管' : '不含密碼'}`
+    + ($('form[data-dirty]') ? '。尚未儲存的修改不在裡面' : '');
+};
+$('#import').onclick = () => $('#import-file').click();
+$('#import-file').onchange = async (e) => {
+  const [file] = e.target.files;
+  e.target.value = ''; // 同一個檔案可以再選一次
+  if (!file) return;
+  let data;
+  try {
+    if (file.size > 2_000_000) throw new Error('too large');
+    data = JSON.parse(await file.text());
+  } catch {
+    backupStatus.textContent = '讀不懂這個檔案，請選擇「匯出備份」產生的檔案。';
+    return;
+  }
+  await exclusive(async () => {
+    const before = await getSites();
+    const result = mergeBackup(before, data);
+    if (result.error) { backupStatus.textContent = result.error; return; }
+    const { stats } = result;
+    if (!stats.sites && !stats.accounts && !stats.updated && JSON.stringify(result.sites) === JSON.stringify(before)) {
+      backupStatus.textContent = '備份的內容和現在一樣，沒有變更。';
+      return;
+    }
+    const summary = `新增 ${stats.sites} 個網站、${stats.accounts} 個角色，更新 ${stats.updated} 個角色`;
+    if (!confirm(`要匯入這份備份嗎？\n\n${summary}。\n現有的網站和角色不會被刪除。`)) return;
+    await saveSites(result.sites);
+    if (!before.length && ['site', 'role'].includes(data.grouping)) { // 全新還原時，連分組設定一起帶回來
+      await saveGrouping(data.grouping);
+      grouping.value = data.grouping;
+    }
+    backupStatus.textContent = `已匯入：${summary}`
+      + (stats.missing ? `。有 ${stats.missing} 個角色沒有密碼，請補上後儲存` : '。各角色要重新登入一次');
+  });
+};
 const params = new URLSearchParams(location.search);
 const adding = params.get('add');
 // 從選單過來時展開目前的網站，否則展開第一個

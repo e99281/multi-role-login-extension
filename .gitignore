@@ -1,2 +1,4 @@
 node_modules/
 .DS_Store
+# 備份檔可能含有密碼，一律不納入版本控制
+*備份*.json

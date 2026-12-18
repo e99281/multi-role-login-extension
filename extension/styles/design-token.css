@@ -59,7 +59,8 @@
   --ui-ref-sizing-24: 24px;
   --ui-ref-sizing-32: 32px;
   --ui-ref-sizing-40: 40px;
-  --ui-ref-sizing-360: 360px;
+  --ui-ref-sizing-320: 320px;
+  --ui-ref-sizing-400: 400px;
   --ui-ref-sizing-880: 880px;
 
   /* -- REF: Shadow -- */
@@ -153,7 +154,8 @@
   --ui-sys-size-dot: var(--ui-ref-sizing-8);
   --ui-sys-size-control: var(--ui-ref-sizing-32);
   --ui-sys-size-row: var(--ui-ref-sizing-40);
-  --ui-sys-size-popup: var(--ui-ref-sizing-360);
+  --ui-sys-size-menu-wide: var(--ui-ref-sizing-320);
+  --ui-sys-size-popup: var(--ui-ref-sizing-400);
   --ui-sys-size-page: var(--ui-ref-sizing-880);
   --ui-sys-border-width-default: var(--ui-ref-border-width-1);
   --ui-sys-elevation-menu: var(--ui-ref-shadow-menu);

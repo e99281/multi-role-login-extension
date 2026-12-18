@@ -14,7 +14,7 @@ const RULE_LIMIT = 900; // Chrome 的工作階段正規式規則上限是 1000�
 // tabs：分頁 → 角色；pending：等著自動登入的分頁；notes：要在視窗上告訴使用者的訊息。
 // restorable：啟動當下就在的分頁，只有它們能憑頁面裡的標記認回角色，各一次。
 // settled：已載入過頁面的分頁；hosts：角色分頁到過的主機。兩者用來判斷哪些新分頁要先攔住。
-let live = { tabs: {}, pending: {}, groups: {}, notes: {}, settled: [], hosts: [], restorable: [], startedAt: 0 };
+let live = { tabs: {}, pending: {}, groups: {}, notes: {}, settled: [], hosts: [], restorable: [], detached: [], startedAt: 0 };
 let sessions = {}; // 角色 → { epoch, jar }，存在 local，關掉瀏覽器後登入狀態仍在
 
 const ready = (async () => {
@@ -44,7 +44,7 @@ const tabsOf = (accountId) => Object.keys(live.tabs).filter((t) => live.tabs[t] 
 let queue = ready;
 function enqueue(job) {
   const run = queue.then(job);
-  queue = run.catch((e) => console.error('[分身登入]', e));
+  queue = run.catch((e) => console.error('[分身登入]', e?.stack ?? e)); // 帶上位置，錯誤頁才看得出是哪一行
   return run;
 }
 
@@ -275,6 +275,7 @@ chrome.webRequest.onErrorOccurred.addListener(finish, FILTER);
 // ── 分頁歸屬 ─────────────────────────────────────────────────
 async function bind(tabId, accountId) {
   live.tabs[tabId] = accountId;
+  live.restorable = live.restorable.filter((id) => id !== tabId); // 已經有角色，不必再靠頁面標記認回
   await saveLive();
   await flush();
 }
@@ -354,6 +355,12 @@ chrome.webNavigation.onCommitted.addListener((d) => {
   enqueue(async () => {
     const { hostname } = new URL(d.url);
     if (live.tabs[d.tabId]) {
+      // 記在角色上（會保存下來），選單才認得「這個網域屬於哪個已加入的網站」
+      const session = sessionOf(live.tabs[d.tabId]);
+      if (!session.hosts?.includes(hostname)) {
+        session.hosts = [...(session.hosts ?? []), hostname].slice(-30);
+        await saveSessions();
+      }
       if (live.hosts.includes(hostname)) return;
       live.hosts.push(hostname);
     } else {
@@ -368,7 +375,14 @@ chrome.webNavigation.onCommitted.addListener((d) => {
 chrome.runtime.onStartup.addListener(() => {}); // 讓背景程式隨 Chrome 啟動，規則才會及早生效
 
 // 瀏覽器還原分頁可能晚於背景程式啟動
-chrome.tabs.onCreated.addListener((tab) => enqueue(() => {
+chrome.tabs.onCreated.addListener((tab) => enqueue(async () => {
+  // 複製角色分頁：Chrome 會指出來源分頁，而且新分頁一建立就帶著同樣的網址（點連結開的新分頁，這時網址還是空的）。
+  // 沿用來源的角色。第一個請求可能來不及隔離，adopt 會重新載入一次。
+  if (live.tabs[tab.openerTabId] && /^https?:/.test(tab.url ?? '')) {
+    const source = await chrome.tabs.get(tab.openerTabId).catch(() => null);
+    if (source?.url === tab.url) return adopt(tab.id, tab.openerTabId);
+  }
+  if (live.tabs[tab.id] || live.detached.includes(tab.id)) return; // 我們自己開的、或使用者解除過角色的分頁
   if (tab.openerTabId !== undefined || Date.now() - live.startedAt > RESTORE_WINDOW || live.restorable.includes(tab.id)) return;
   live.restorable.push(tab.id);
   return saveLive();
@@ -380,6 +394,7 @@ chrome.tabs.onRemoved.addListener((tabId) => enqueue(async () => {
   documents.delete(tabId);
   submitting.delete(tabId);
   live.restorable = live.restorable.filter((id) => id !== tabId);
+  live.detached = live.detached.filter((id) => id !== tabId);
   unbound.delete(tabId);
   heals.delete(tabId);
   nextStops.delete(tabId);
@@ -455,11 +470,16 @@ async function openAccount(accountId, { active = true, fresh = false, here } = {
     return;
   }
   if (fresh) {
-    sessions[accountId] = { epoch: sessionOf(accountId).epoch + 1, jar: [], renewedAt: Date.now() };
+    sessions[accountId] = { epoch: sessionOf(accountId).epoch + 1, jar: [], renewedAt: Date.now(), hosts: sessionOf(accountId).hosts ?? [] };
     await saveSessions();
   }
   const isNew = tabId === undefined;
-  if (isNew) {
+  const reuse = isNew && await atLoginPage(here, found.site);
+  if (reuse) {
+    // 使用者已經停在登入頁：直接把這個分頁交給角色，不另外開。先清掉一般身分留下的分頁暫存。
+    tabId = here;
+    await chrome.scripting.executeScript({ target: { tabId }, func: () => sessionStorage.clear() }).catch(() => {});
+  } else if (isNew) {
     const target = inGroup === null ? (await findGroups(accountId))?.target : await chrome.tabGroups.get(inGroup);
     tabId = (await chrome.tabs.create({ url: 'about:blank', active, ...(target && { windowId: target.windowId }) })).id; // 直接開在群組所在的視窗
   } else if (active) await chrome.tabs.update(tabId, { active: true });
@@ -468,7 +488,7 @@ async function openAccount(accountId, { active = true, fresh = false, here } = {
   await bind(tabId, accountId);
   if (isNew) {
     if (inGroup === null) await group(tabId, accountId);
-    else await chrome.tabs.group({ tabIds: [tabId], groupId: inGroup });
+    else if (!reuse) await chrome.tabs.group({ tabIds: [tabId], groupId: inGroup });
   }
   if (active) await chrome.windows.update((await chrome.tabs.get(tabId)).windowId, { focused: true });
   heals.delete(tabId); // 重新開始，自動重新載入的次數也重算
@@ -476,15 +496,55 @@ async function openAccount(accountId, { active = true, fresh = false, here } = {
   if (fresh) for (const other of tabsOf(accountId)) if (other !== tabId) await chrome.tabs.reload(other).catch(() => {});
 }
 
+// 這個分頁是不是還沒歸屬任何角色、而且正停在該網站的登入頁（不看 ? 與 # 後面的部分）。
+async function atLoginPage(tabId, site) {
+  if (tabId === undefined || live.tabs[tabId]) return false;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!/^https?:/.test(tab?.url ?? '')) return false;
+  const page = (href) => { const u = new URL(href); return (u.origin + u.pathname.replace(/\/+$/, '')).toLowerCase(); };
+  return page(tab.url) === page(site.loginUrl);
+}
+
 // 角色在別處已登入時，回傳它目前所在的頁面，新分頁直接開那一頁，不必再過一次登入頁與驗證碼。
-async function currentPage(accountId, site) {
+async function currentPage(accountId, site, ids = tabsOf(accountId).reverse()) {
   const bare = (url) => url.split(/[?#]/)[0];
-  for (const id of tabsOf(accountId).reverse()) {
+  for (const id of ids) {
     const { url = '' } = await chrome.tabs.get(id).catch(() => ({}));
     const atLogin = bare(url) === bare(site.loginUrl) && new URL(url).hash === new URL(site.loginUrl).hash;
     if (/^https?:/.test(url) && !atLogin && new URL(url).origin !== site.formOrigin) return url;
   }
   return null;
+}
+
+// 同一個角色再開一個分頁：放在現有分頁的右邊、同一個群組，開到它目前那一頁，不必重新登入。
+async function openAnother(accountId, here) {
+  const found = findAccount(await getSites(), accountId);
+  const from = (await openTabs(accountId, await foreignGroup(here))).at(-1);
+  if (!found || from === undefined) return openAccount(accountId, { here });
+  const source = await chrome.tabs.get(from);
+  const url = await currentPage(accountId, found.site, [from]) ?? await currentPage(accountId, found.site) ?? found.site.loginUrl;
+  const tab = await chrome.tabs.create({ url: 'about:blank', windowId: source.windowId, index: source.index + 1 });
+  if (url === found.site.loginUrl) live.pending[tab.id] = { until: Date.now() + LOGIN_WINDOW, userDone: false };
+  await bind(tab.id, accountId);
+  if (source.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE) await chrome.tabs.group({ tabIds: [tab.id], groupId: source.groupId }).catch(() => {});
+  await chrome.windows.update(source.windowId, { focused: true });
+  await chrome.tabs.update(tab.id, { url });
+}
+
+// 把分頁改回一般分頁。角色、帳密和登入狀態都保留，同角色的其他分頁不受影響。
+async function detach(tabId) {
+  if (!live.tabs[tabId]) return;
+  const ours = await foreignGroup(tabId) === null; // 在別的群組（例如 Claude 的）就留在原處
+  delete live.tabs[tabId];
+  delete live.pending[tabId];
+  live.restorable = live.restorable.filter((id) => id !== tabId); // 頁面裡還留著角色標記，不能讓它自己接回去
+  live.detached.push(tabId);
+  if (!live.settled.includes(tabId)) live.settled.push(tabId); // 之後是一般分頁，不必再攔它的導航
+  await saveLive();
+  await flush();
+  if (ours) await chrome.tabs.ungroup(tabId).catch(() => {});
+  await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => sessionStorage.clear() }).catch(() => {}); // 連同角色標記與分頁暫存
+  await chrome.tabs.reload(tabId).catch(() => {}); // 不留下角色身分的畫面
 }
 
 // 某角色已開的分頁；指定群組時只算該群組裡的。
@@ -557,6 +617,10 @@ async function login(tabId, url, documentId) {
     return running.get(tabId) === run ? res?.result ?? null : null;
   };
   const done = () => { delete live.pending[tabId]; return note(''); };
+  if (!account.password) { // 例如匯入了不含密碼的備份
+    delete live.pending[tabId];
+    return note('這個角色還沒有密碼，請到「管理角色」補上，或在分頁裡手動登入。');
+  }
 
   // 只在使用者設定過的網域填入帳密。登入後跳到別的網域是正常流程，不算錯誤。
   if (![new URL(site.loginUrl).origin, site.formOrigin].includes(origin)) {
@@ -600,6 +664,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const fromPage = sender.origin !== EXTENSION_ORIGIN;
   const handler = fromPage ? pageMessages[msg.t] : uiMessages[msg.t];
   if (!handler) return;
+  // 側邊欄、連結預覽、其他擴充功能的視窗裡也會載入網頁，但它們不屬於任何分頁，一律當成一般頁面
+  if (fromPage && !sender.tab) { reply({}); return; }
   enqueue(() => handler(msg, sender)).then((r) => reply(r ?? {}), (e) => reply({ error: String(e) }));
   return true;
 });
@@ -613,6 +679,8 @@ const readState = async (here) => ({
     return ids.filter((_, i) => tabs[i].length);
   })(),
   notes: live.notes,
+  // 網站 → 它的角色登入後去過的網域
+  known: Object.fromEntries((await getSites()).map((s) => [s.id, [...new Set(s.accounts.flatMap((a) => sessions[a.id]?.hosts ?? []))]])),
   waiting: Object.keys(live.pending).filter((t) => live.pending[t].manual).map((t) => live.tabs[t]),
   tabs: live.tabs,
 });
@@ -628,6 +696,7 @@ const uiMessages = {
   },
   // hold.html 詢問可以前往哪裡。走到這裡時，排在前面的歸屬與 cookie 都已套用完。
   release: ({ url }, { tab }) => {
+    if (!tab) return { url: /^https?:/.test(url ?? '') ? url : null }; // 中繼頁不在分頁裡：直接放行，不套用角色
     const stop = nextStops.get(tab.id);
     nextStops.delete(tab.id);
     if (!url && stop?.lost) {
@@ -639,6 +708,8 @@ const uiMessages = {
   },
   open: ({ id, here }) => openAccount(id, { here }),
   relogin: ({ id, here }) => openAccount(id, { fresh: true, here }),
+  another: ({ id, here }) => openAnother(id, here),
+  detach: ({ here }) => detach(here),
   openAll: async ({ siteId, here }) => {
     const inGroup = await foreignGroup(here);
     const site = (await getSites()).find((s) => s.id === siteId);

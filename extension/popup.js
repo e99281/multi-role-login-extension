@@ -17,8 +17,9 @@ let siteHere = null; // 目前分頁所屬的網站
 
 async function render() {
   const [sites, state] = await Promise.all([getSites(), send({ t: 'state', here: tab?.id })]);
-  // 角色分頁可能在登入後跳到別的網域，所以也看這個分頁屬於哪個角色
-  const isHere = (s) => s.accounts.some((a) => a.id === state.tabs[tab?.id]) || (here && [originOf(s.loginUrl), s.formOrigin].includes(here.origin));
+  // 登入後常會跳到別的網域，所以除了登入網域，也看這個分頁屬於哪個角色、以及角色去過哪些網域
+  const isHere = (s) => s.accounts.some((a) => a.id === state.tabs[tab?.id])
+    || (here && ([originOf(s.loginUrl), s.formOrigin].includes(here.origin) || !!state.known?.[s.id]?.includes(here.hostname)));
   siteHere = sites.find(isHere)?.id ?? null;
   const sorted = [...sites].sort((a, b) => Number(!!isHere(b)) - Number(!!isHere(a)));
 
@@ -53,6 +54,11 @@ async function render() {
       if (status.textContent === '已開啟') status.innerHTML = '<span class="dot"></span><span class="sr-only">已開啟</span>';
       $('.row', li).title = open ? `切到「${a.role}」的分頁` : elsewhere ? `在目前的群組開啟「${a.role}」` : `以「${a.role}」登入`;
       $('.row', li).onclick = () => run({ t: 'open', id: a.id });
+      const another = $('.another', li);
+      another.title = `再開一個「${a.role}」的分頁`;
+      another.setAttribute('aria-label', another.title);
+      another.toggleAttribute('data-off', !open); // 還沒開啟時，點角色本身就會開
+      another.onclick = () => run({ t: 'another', id: a.id });
       const again = $('.relogin', li);
       again.title = '清除登入狀態，重新登入';
       again.setAttribute('aria-label', `重新登入「${a.role}」`);
@@ -78,11 +84,13 @@ async function render() {
     $('#sites').append(empty);
   }
   $('#add').hidden = !here || sites.some(isHere) || !!state.tabs[tab?.id];
+  $('#detach').hidden = !state.tabs[tab?.id];
 }
 
 $('#add').onclick = () => {
   chrome.tabs.create({ url: `manage.html?add=${encodeURIComponent(here.href)}` });
   window.close();
 };
+$('#detach').onclick = () => run({ t: 'detach' });
 $('#manage').onclick = () => { chrome.tabs.create({ url: `manage.html${siteHere ? `?site=${siteHere}` : ''}` }); window.close(); };
 render();

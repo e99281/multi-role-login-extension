@@ -2,7 +2,7 @@
 // 注意：正式版 Google Chrome 不接受 --load-extension，所以不能拿來跑這支測試。
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -31,6 +31,7 @@ const SITES = [
   { id: 'http', name: '非 https 測試機', loginUrl: 'http://app.test:4601/spa', formOrigin: '', accounts: trio('h') },
   { id: 'two', name: '兩段式登入', loginUrl: `${H}/step1`, formOrigin: '', accounts: trio('t').slice(0, 1) },
   { id: 'cap', name: '驗證碼', loginUrl: `${H}/captcha`, formOrigin: '', accounts: trio('c') },
+  { id: 'here', name: '就地登入', loginUrl: `${H}/login`, formOrigin: '', accounts: [account('here1', '就地', 'grey', 'viewer')] },
   { id: 'bad', name: '密碼錯誤', loginUrl: `${H}/login`, formOrigin: '', accounts: [{ ...account('bad', '錯誤', 'grey', 'admin'), password: 'nope' }] },
 ];
 
@@ -98,6 +99,98 @@ await step('角色分頁開出的新分頁沿用同一角色', async () => {
     await until('新分頁是 editor', async () => (await p.locator('#who').count()) && (await p.textContent('#who')) === 'editor');
     await p.close();
   }
+});
+const tabsFor = async (id) => Object.entries((await state()).tabs).filter(([, a]) => a === id).map(([t]) => Number(t));
+const tabInfo = (t) => ui.evaluate(async (id) => {
+  const x = await chrome.tabs.get(id);
+  const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, func: () => document.querySelector('#who')?.textContent ?? null }).catch(() => [{}]);
+  return { who: r.result, group: x.groupId, index: x.index, url: x.url };
+}, t);
+await step('選單「再開一個分頁」：同角色、同群組、排在旁邊，不重新登入', async () => {
+  const [first] = await tabsFor('fe');
+  const before = log.logins.length, source = await tabInfo(first);
+  await send({ t: 'another', id: 'fe', here: first });
+  const extra = await until('多一個分頁', async () => (await tabsFor('fe')).find((t) => t !== first));
+  const info = await until('是 editor', async () => { const i = await tabInfo(extra); return i.who === 'editor' && i; });
+  assert.deepEqual([info.group, info.index, info.url], [source.group, source.index + 1, source.url]);
+  assert.equal(log.logins.length, before);
+  assert.equal(await who('fa'), 'admin', '其他角色不受影響');
+  await ui.evaluate((t) => chrome.tabs.remove(t), extra);
+});
+await step('已經停在登入頁時，點角色直接用目前的分頁；其他情況照舊開新分頁', async () => {
+  const idOf = (url) => ui.evaluate(async (u) => (await chrome.tabs.query({})).findLast((t) => t.url === u).id, url);
+  const count = () => ui.evaluate(async () => (await chrome.tabs.query({})).length);
+  const p = await ctx.newPage();
+  await p.goto(`${H}/Login/?ReturnUrl=%2F`);
+  await p.evaluate(() => sessionStorage.setItem('old', '1'));
+  const here = await idOf(p.url());
+  const before = await count(), logins = log.logins.length;
+  await send({ t: 'open', id: 'here1', here });
+  await until('目前的分頁變成角色並登入', async () => (await state()).tabs[here] === 'here1' && p.url() === `${H}/` && (await p.textContent('#who')) === 'viewer');
+  assert.equal(await count(), before, '不該多開分頁');
+  assert.equal(log.logins.length, logins + 1);
+  assert.equal(await p.evaluate(() => sessionStorage.getItem('old')), null, '一般身分留下的分頁暫存要清掉');
+  assert.equal(await ui.evaluate(async (t) => (await chrome.tabGroups.get((await chrome.tabs.get(t)).groupId)).title, here), '就地登入');
+  assert.equal(await who('fa'), 'admin');
+  await p.close();
+  // 別的網域的登入頁、別的角色的分頁，都不能被拿來用
+  const other = await ctx.newPage();
+  await other.goto('http://app.test:4601/login');
+  for (const from of [await idOf(other.url()), (await tabsFor('fe'))[0]]) {
+    const had = await count();
+    await send({ t: 'open', id: 'here1', here: from });
+    const made = await until('另開新分頁', async () => (await count()) === had + 1 && (await tabsFor('here1'))[0]);
+    assert.notEqual(made, from);
+    await until('登入', async () => (await tabInfo(made)).who === 'viewer');
+    await ui.evaluate((t) => chrome.tabs.remove(t), made);
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  assert.equal((await state()).tabs[await idOf(other.url())], undefined);
+  assert.equal(await who('fe'), 'editor');
+  await other.close();
+});
+await step('解除分頁的角色：只有這個分頁變回一般分頁，角色與其他分頁不受影響', async () => {
+  const [first] = await tabsFor('fe');
+  await send({ t: 'another', id: 'fe', here: first });
+  const extra = await until('多一個分頁', async () => (await tabsFor('fe')).find((t) => t !== first));
+  await until('是 editor', async () => (await tabInfo(extra)).who === 'editor');
+  const logins = log.logins.length;
+  await send({ t: 'detach', here: extra });
+  const info = await until('變回一般分頁', async () => { const i = await tabInfo(extra); return !(await state()).tabs[extra] && i.url === `${H}/login` && i; });
+  assert.equal(info.group, -1);
+  assert.equal(await ui.evaluate(async (t) => (await chrome.scripting.executeScript({ target: { tabId: t }, func: () => sessionStorage.length }))[0].result, extra), 0);
+  await evalIn('fe', () => { location.reload(); });
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(await who('fe'), 'editor');
+  assert.equal(log.logins.length, logins, '角色的登入狀態要保留');
+  const shared = (await ctx.cookies(H)).find((c) => c.name === 'sid');
+  assert.equal(shared && sessions.get(shared.value)?.user, undefined);
+  await ui.evaluate((t) => chrome.tabs.remove(t), extra);
+});
+await step('複製分頁會沿用同一個角色', async () => {
+  for (let i = 0; i < 3; i++) {
+    const [first] = await tabsFor('fv');
+    const before = log.logins.length;
+    const copy = await ui.evaluate(async (t) => (await chrome.tabs.duplicate(t)).id, first);
+    await new Promise((r) => setTimeout(r, 1200));
+    const info = await until('複本是 viewer', async () => { const x = await tabInfo(copy); return x.who === 'viewer' && x; });
+    assert.equal((await state()).tabs[copy], 'fv');
+    assert.equal(info.group, (await tabInfo(first)).group);
+    assert.equal(log.logins.length, before);
+    await ui.evaluate((t) => chrome.tabs.remove(t), copy);
+  }
+  const shared = (await ctx.cookies(H)).find((c) => c.name === 'sid');
+  assert.equal(shared && sessions.get(shared.value)?.user, undefined, '角色的登入狀態不能寫進共用 cookie');
+  // 一般分頁的複本仍是一般分頁
+  const p = await ctx.newPage();
+  await p.goto(`${H}/login`);
+  const bound = Object.keys((await state()).tabs).map(Number);
+  const plain = await ui.evaluate(async ([u, b]) => (await chrome.tabs.query({})).find((t) => t.url === u && !b.includes(t.id)).id, [`${H}/login`, bound]);
+  const copy = await ui.evaluate(async (t) => (await chrome.tabs.duplicate(t)).id, plain);
+  await new Promise((r) => setTimeout(r, 800));
+  assert.equal((await state()).tabs[copy], undefined);
+  await ui.evaluate((t) => chrome.tabs.remove(t), copy);
+  await p.close();
 });
 await step('WebSocket 連線帶的是該角色的登入狀態', async () => {
   for (const id of ['fa', 'fv']) await evalIn(id, () => { new WebSocket(`ws://${location.host}/ws`); });
@@ -176,6 +269,35 @@ for (const way of ['link', 'open', 'post', 'same']) {
     assert.deepEqual((await ctx.cookies()).filter((c) => c.domain === 'sys.test'), [], '寫進了瀏覽器共用的 cookie');
   });
 }
+const popupFor = async (tabId) => { // 以某個分頁為「目前分頁」打開選單
+  const p = await ctx.newPage();
+  await p.goto(`${base}/hold.html`);
+  await p.addInitScript((t) => {
+    const query = chrome.tabs.query;
+    chrome.tabs.query = async (q) => (q.active ? [await chrome.tabs.get(t)] : query.call(chrome.tabs, q));
+    window.close = () => {};
+  }, tabId);
+  await p.goto(`${base}/popup.html`);
+  await p.waitForSelector('.row, .empty');
+  return p;
+};
+await step('選單認得角色登入後去過的網域，不再顯示「加入這個網站」', async () => {
+  const idOf = (url) => ui.evaluate(async (u) => (await chrome.tabs.query({})).findLast((t) => t.url === u).id, url);
+  const known = await ctx.newPage(), unknown = await ctx.newPage();
+  await known.goto('http://sys.test:4601/login'); // 一般分頁，但這個網域是「驗證碼」的角色登入後去過的
+  await unknown.goto('http://other.test:4601/login');
+  let p = await popupFor(await idOf(known.url()));
+  assert.equal(await p.locator('#add').isVisible(), false);
+  assert.deepEqual(await p.locator('.toggle[aria-expanded=true] h2').allTextContents(), ['驗證碼']);
+  await p.close();
+  p = await popupFor(await idOf(unknown.url()));
+  assert.equal(await p.locator('#add').isVisible(), true);
+  const bar = await p.locator('.bar').boundingBox(), first = await p.locator('.site').first().boundingBox();
+  assert.ok(bar.y + bar.height <= first.y, '按鈕要在網站清單上面');
+  await p.close();
+  await known.close();
+  await unknown.close();
+});
 await step('密碼錯誤只試一次，不會反覆重送', async () => {
   const before = log.logins.length;
   await send({ t: 'open', id: 'bad' });
@@ -571,6 +693,16 @@ await step('選單：標出目前分頁；重新登入要先確認', async () =>
   await p.waitForSelector('.row');
   assert.equal(await p.locator('.row[aria-current]').count(), 1);
   assert.equal(await p.locator('.row[aria-current] .status').textContent(), '目前分頁');
+  assert.ok(await p.locator('#detach').isVisible(), '角色分頁要有「解除這個分頁的角色」');
+  // 「＋」只給已開啟的角色；按下去會多開一個分頁
+  const here = p.locator('li', { has: p.locator('.row[aria-current]') });
+  assert.equal(await here.locator('.another').getAttribute('data-off'), null);
+  assert.ok(await p.locator('.another[data-off]').count() > 0, '沒開啟的角色不該有「＋」');
+  const had = (await tabsFor(accountId)).length;
+  await here.hover();
+  await here.locator('.another').click();
+  const added = await until('多開一個', async () => { const l = await tabsFor(accountId); return l.length === had + 1 && l.at(-1); });
+  await ui.evaluate((t) => chrome.tabs.remove(t), added);
   const epoch = () => p.evaluate(async (a) => (await chrome.storage.local.get('sessions')).sessions[a].epoch, accountId);
   const before = await epoch();
   const li = p.locator('li', { has: p.locator('.row[aria-current]') });
@@ -698,6 +830,51 @@ await step('管理頁：有未儲存的內容時，離開前會提醒', async ()
   await p.reload();
   assert.deepEqual(dialogs, ['beforeunload']);
   await p.close();
+});
+await step('整體備份：匯出後全部清空，匯入可一次還原；預設不含密碼', async () => {
+  const original = await ui.evaluate(() => chrome.storage.local.get(['sites', 'grouping']));
+  const stored = async () => (await ui.evaluate(() => chrome.storage.local.get('sites'))).sites;
+  const p = await ctx.newPage();
+  p.on('dialog', (d) => d.accept());
+  await p.goto(`${base}/manage.html`);
+  await p.locator('.account:visible').first().waitFor();
+  const exportFile = async (withPassword) => {
+    await p.locator('#backup-open').click();
+    if (withPassword) await p.locator('#backup-password').check();
+    const download = p.waitForEvent('download');
+    await p.locator('#export').click();
+    const file = await download;
+    assert.match(file.suggestedFilename(), /^分身登入-備份-\d{4}-\d{2}-\d{2}\.json$/);
+    return file.path();
+  };
+  const status = () => p.locator('#backup-status').textContent();
+  const plain = JSON.parse(readFileSync(await exportFile(false), 'utf8'));
+  assert.ok(!JSON.stringify(plain).includes('-pass'));
+  assert.match(await status(), /不含密碼/);
+  const full = await exportFile(true);
+  assert.match(await status(), /包含密碼/);
+  assert.equal(await p.locator('#backup-password').isChecked(), false, '下次匯出要重新勾選');
+
+  await ui.evaluate(() => chrome.storage.local.set({ sites: [], grouping: 'role' })); // 模擬換電腦或誤刪
+  await until('畫面清空', async () => (await p.locator('form.site').count()) === 0);
+  await p.locator('#import-file').setInputFiles(full);
+  await until('一次還原', async () => { assert.deepEqual(await stored(), original.sites); return true; });
+  assert.equal((await ui.evaluate(() => chrome.storage.local.get('grouping'))).grouping, original.grouping ?? 'site');
+  await until('畫面也還原', async () => (await p.locator('form.site').count()) === original.sites.length);
+
+  // 不含密碼的備份：更新名稱，但保留現有密碼
+  plain.sites[0].accounts[0].role = '備份改名';
+  const edited = join(profile, 'edited.json');
+  writeFileSync(edited, JSON.stringify(plain));
+  await p.locator('#import-file').setInputFiles(edited);
+  await until('更新', async () => (await stored())[0].accounts[0].role === '備份改名');
+  assert.equal((await stored())[0].accounts[0].password, original.sites[0].accounts[0].password);
+  assert.equal((await stored()).length, original.sites.length);
+
+  await p.locator('#import-file').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') });
+  await until('拒絕', async () => /不是分身登入的備份檔/.test(await status()));
+  await p.close();
+  await ui.evaluate((s) => chrome.storage.local.set(s), original);
 });
 await step('關掉瀏覽器再開，登入狀態仍在（不必重新送密碼）', async () => {
   await send({ t: 'openAll', siteId: 'form' }); // 前一項清空過網站清單，先重新登入

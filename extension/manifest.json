@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "分身登入",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwSoboKbIkcEqAHsUcw+47TrpI4t2JunyyFHOB31krrn8MDW8k8PJdWTtVAYc5xLAl6YP1BH7xpdOHmLTG3EfWPpx+vs9YoQVga2xyYNaUAFHKMqYy/FJaiiej2QbVNsoRA3bzKqosdnKyYq8YlhyM2i7TP0q0k7z+jeVKKB0N5EicFKZrwWLUdLfStVI4kHzWF9ck9+RIlHcYO6GhHCcU3Dm2Th6cO5UC2MLGb2z05pTuwK0dscn2HsjPkloY8tP8ge2mgnUHOKeSx++xM2eWsTWFg0G/EFYP3DknmHdJ3cYu0sQHuMtSj45tPJP5ByJ+AzAXwHrhjOqylR/IroCGQIDAQAB",
   "description": "記住測試帳號，並讓不同角色同時登入同一個網站，各自在自己的分頁裡操作。",
   "minimum_chrome_version": "128",

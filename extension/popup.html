@@ -9,11 +9,12 @@
   <link rel="stylesheet" href="styles/popup.css">
 </head>
 <body>
-  <main id="sites"></main>
-  <footer>
+  <nav class="bar" aria-label="分身登入">
     <button class="button secondary" id="add" hidden>加入這個網站</button>
+    <button class="button secondary" id="detach" hidden>解除這個分頁的角色</button>
     <button class="button ghost" id="manage">管理角色</button>
-  </footer>
+  </nav>
+  <main id="sites"></main>
 
   <template id="site">
     <section class="site">
@@ -30,13 +31,16 @@
   <template id="row">
     <li>
       <button class="row"><span class="role" aria-hidden="true"></span><span class="who"><span class="name"></span><span class="user"></span></span><span class="status"></span></button>
+      <button class="button ghost icon another">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3.500v9M3.500 8h9"/></svg>
+      </button>
       <button class="button ghost icon relogin">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6L13 6M13 2.8V6H9.8"/></svg>
       </button>
       <div class="confirm" hidden>
         <p>會登出這個角色的所有分頁，有驗證碼的話要重新輸入。</p>
-        <button class="button primary confirm-yes">重新登入</button>
         <button class="button ghost confirm-no">取消</button>
+        <button class="button primary confirm-yes">重新登入</button>
       </div>
       <p class="note" hidden></p>
     </li>

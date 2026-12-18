@@ -19,12 +19,25 @@
       </div>
       <button class="button secondary" id="add-site">新增網站</button>
     </header>
-    <label class="field grouping">分頁群組
-      <select id="grouping">
-        <option value="site">同網站的角色放一組</option>
-        <option value="role">每個角色一組</option>
-      </select>
-    </label>
+    <div class="tools">
+      <label class="field grouping">分頁群組
+        <select id="grouping">
+          <option value="site">同網站的角色放一組</option>
+          <option value="role">每個角色一組</option>
+        </select>
+      </label>
+      <span id="backup-status" class="meta" role="status"></span>
+      <button type="button" class="button ghost" id="backup-open">備份與還原</button>
+      <div class="menu backup" popover>
+        <p>把所有網站、角色和設定存成一個檔案。換電腦或誤刪之後，匯入就能一次還原。</p>
+        <label class="check"><input type="checkbox" id="backup-password"> 包含密碼（檔案不會加密）</label>
+        <button type="button" class="button secondary" id="export">匯出備份</button>
+        <hr>
+        <p class="meta">匯入只會新增和更新，不會刪除現有的角色。</p>
+        <button type="button" class="button secondary" id="import">匯入備份</button>
+        <input type="file" id="import-file" accept="application/json,.json" hidden>
+      </div>
+    </div>
     <div id="sites"></div>
   </main>
 
