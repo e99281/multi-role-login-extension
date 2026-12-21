@@ -298,6 +298,12 @@ await step('選單認得角色登入後去過的網域，不再顯示「加入�
   await known.close();
   await unknown.close();
 });
+await step('角色的分頁關掉後，選單不再留著它的提示', async () => {
+  await send({ t: 'relogin', id: 'cv' });
+  await until('等待驗證碼', async () => { const s = await state(); return /驗證碼/.test(s.notes.cv ?? '') && s.waiting.includes('cv'); });
+  await ui.evaluate((l) => chrome.tabs.remove(l), await tabsFor('cv'));
+  await until('提示消失', async () => { const s = await state(); return !s.notes.cv && !s.waiting.includes('cv') && !s.open.includes('cv'); });
+});
 await step('密碼錯誤只試一次，不會反覆重送', async () => {
   const before = log.logins.length;
   await send({ t: 'open', id: 'bad' });

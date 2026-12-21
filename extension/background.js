@@ -400,8 +400,10 @@ chrome.tabs.onRemoved.addListener((tabId) => enqueue(async () => {
   nextStops.delete(tabId);
   live.settled = live.settled.filter((id) => id !== tabId);
   if (!live.tabs[tabId]) return saveLive();
+  const accountId = live.tabs[tabId];
   delete live.tabs[tabId];
   delete live.pending[tabId];
+  if (!tabsOf(accountId).length) delete live.notes[accountId]; // 提示是針對分頁的，分頁都關了就不必留
   await saveLive();
   await flush();
 }));
@@ -535,8 +537,10 @@ async function openAnother(accountId, here) {
 async function detach(tabId) {
   if (!live.tabs[tabId]) return;
   const ours = await foreignGroup(tabId) === null; // 在別的群組（例如 Claude 的）就留在原處
+  const accountId = live.tabs[tabId];
   delete live.tabs[tabId];
   delete live.pending[tabId];
+  if (!tabsOf(accountId).length) delete live.notes[accountId];
   live.restorable = live.restorable.filter((id) => id !== tabId); // 頁面裡還留著角色標記，不能讓它自己接回去
   live.detached.push(tabId);
   if (!live.settled.includes(tabId)) live.settled.push(tabId); // 之後是一般分頁，不必再攔它的導航
@@ -678,7 +682,8 @@ const readState = async (here) => ({
     const tabs = await Promise.all(ids.map((id) => openTabs(id, inGroup)));
     return ids.filter((_, i) => tabs[i].length);
   })(),
-  notes: live.notes,
+  // 只回報還有分頁開著的角色，分頁被瀏覽器收掉時也不會留下過時的提示
+  notes: Object.fromEntries(Object.entries(live.notes).filter(([id, text]) => text && tabsOf(id).length)),
   // 網站 → 它的角色登入後去過的網域
   known: Object.fromEntries((await getSites()).map((s) => [s.id, [...new Set(s.accounts.flatMap((a) => sessions[a.id]?.hosts ?? []))]])),
   waiting: Object.keys(live.pending).filter((t) => live.pending[t].manual).map((t) => live.tabs[t]),
