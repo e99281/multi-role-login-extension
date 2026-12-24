@@ -13,7 +13,7 @@ h1 { font-size: var(--ui-sys-font-size-headline-medium); line-height: var(--ui-s
 .toggle svg { width: var(--ui-comp-button-icon-size); height: var(--ui-comp-button-icon-size); }
 .toggle[aria-expanded=true] svg { transform: rotate(90deg); }
 .site-body { display: grid; gap: var(--ui-sys-spacing-large); margin-top: var(--ui-sys-spacing-extra-large); }
-.site-fields { display: grid; grid-template-columns: 1fr 1.5fr 1.5fr; align-items: start; gap: var(--ui-sys-spacing-medium); }
+.site-fields { display: grid; grid-template-columns: 1fr 1.5fr 1.5fr auto; align-items: start; gap: var(--ui-sys-spacing-medium); }
 /* 標題列與每一列用 subgrid 共用欄寬 */
 .account-table { display: grid; grid-template-columns: auto 1.4fr 1.6fr 1.4fr auto auto; gap: var(--ui-sys-spacing-small); }
 .account-table > *, .account-table .account { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
@@ -23,6 +23,8 @@ h1 { font-size: var(--ui-sys-font-size-headline-medium); line-height: var(--ui-s
 /* 標籤已在標題列，這裡只留給螢幕閱讀器 */
 .account .label { position: absolute; clip-path: inset(50%); white-space: nowrap; }
 .field { display: grid; gap: var(--ui-sys-spacing-extra-small); align-content: start; min-width: 0; color: var(--ui-comp-field-text-label); font-size: var(--ui-sys-font-size-label-small); line-height: var(--ui-sys-font-line-height-label-small); }
+/* 只放幾個字的欄位，例如固定的驗證碼 */
+.field.short { width: var(--ui-comp-field-width-short); }
 .field input, .field select, .field textarea {
   width: 100%; height: var(--ui-comp-field-size); padding: 0 var(--ui-comp-field-padding-x);
   border: var(--ui-sys-border-width-default) solid var(--ui-comp-field-border-default); border-radius: var(--ui-comp-field-radius);

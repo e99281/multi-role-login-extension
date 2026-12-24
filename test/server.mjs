@@ -3,14 +3,14 @@ import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
-const USERS = { admin: '管理員', editor: '編輯', viewer: '檢視者' };
+const USERS = { admin: '管理員', editor: '編輯', viewer: '檢視者', guest: '訪客', intern: '實習' };
 const okPass = (u, p) => USERS[u] && p === `${u}-pass`;
 
 export function start(port = 4600) {
   const sessions = new Map();
   const codes = new Map();
   const refreshTokens = new Map();
-  const log = { logins: [], sockets: [], strict: [] };
+  const log = { logins: [], sockets: [], strict: [], rejected: 0 };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const cookies = Object.fromEntries((req.headers.cookie ?? '').split('; ').filter(Boolean).map((c) => c.split(/=(.*)/s)));
@@ -86,16 +86,16 @@ export function start(port = 4600) {
     if (url.pathname === '/login') return page(`<h1>登入</h1><form method=post action=/login>
       <label>帳號 <input name=username></label><label>密碼 <input name=password type=password></label>
       <button type=button>忘記密碼</button><button>登入</button></form>`);
-    if (url.pathname === '/captcha') {
+    if (url.pathname === '/captcha' || url.pathname === '/fixed') { // /fixed 模擬測試站固定的驗證碼
       const state = sessions.get(sid);
       if (req.method === 'POST') {
         const f = new URLSearchParams(body);
-        if (f.get('captcha') !== state.code || !okPass(f.get('login_name'), f.get('passwd'))) return go('/captcha');
+        if (f.get('captcha') !== state.code || !okPass(f.get('login_name'), f.get('passwd'))) { log.rejected++; return go(url.pathname); }
         log.logins.push([f.get('login_name'), true]);
         loginAs(f.get('login_name'));
         return go('/select');
       }
-      state.code = randomUUID().slice(0, 5); // 驗證碼綁在各自的 session 上
+      state.code = url.pathname === '/fixed' ? 'A1B2C' : randomUUID().slice(0, 5); // 驗證碼綁在各自的 session 上
       return page(`<form method=post><input name=login_name placeholder=帳號 required><input name=passwd type=password required>
         <button type=button aria-label=顯示密碼></button><input name=captcha placeholder=驗證碼 maxlength=5>
         <button type=submit>登入</button></form>`);

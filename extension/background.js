@@ -1,20 +1,23 @@
 import { applyCookie, buildScopes, cookiesFor, domainMatch, parseSetCookie, toHeader, visible } from './lib/cookies.js';
-import { findAccount, getGrouping, getSites, ROLE_PARAM } from './lib/store.js';
-import { fillLogin, hasPassword, submitLogin } from './content/fill.js';
+import { COLORS, findAccount, getGrouping, getSites, newId, ROLE_PARAM, saveSites } from './lib/store.js';
+import { fillLogin, hasPassword, mountPrompt, submitLogin, watchLogin } from './content/fill.js';
 
 const ALL_TYPES = ['main_frame', 'sub_frame', 'stylesheet', 'script', 'image', 'font', 'object',
   'xmlhttprequest', 'ping', 'csp_report', 'media', 'websocket', 'webtransport', 'webbundle', 'other'];
 const EXTENSION_ORIGIN = new URL(chrome.runtime.getURL('')).origin;
 const LOGIN_WINDOW = 60_000;
 const MANUAL_WINDOW = 10 * 60_000; // 有驗證碼時，等使用者自己輸入並送出的時間
+const TYPED_WINDOW = 2 * 60_000; // 按下登入後，多久內離開登入畫面才算這次登入成功
+const OFFER_WINDOW = 5 * 60_000; // 詢問要不要儲存，最多等多久
 const RESTORE_WINDOW = 30_000; // 瀏覽器啟動後多久內出現的分頁算是還原的
 const RULE_LIMIT = 900; // Chrome 的工作階段正規式規則上限是 1000，留一些給攔截用
 
 // ── 狀態 ─────────────────────────────────────────────────────
 // tabs：分頁 → 角色；pending：等著自動登入的分頁；notes：要在視窗上告訴使用者的訊息。
+// offers：等使用者決定要不要存成角色的帳密，依分頁記錄，只放在記憶體。
 // restorable：啟動當下就在的分頁，只有它們能憑頁面裡的標記認回角色，各一次。
 // settled：已載入過頁面的分頁；hosts：角色分頁到過的主機。兩者用來判斷哪些新分頁要先攔住。
-let live = { tabs: {}, pending: {}, groups: {}, notes: {}, settled: [], hosts: [], restorable: [], detached: [], startedAt: 0 };
+let live = { tabs: {}, pending: {}, groups: {}, notes: {}, settled: [], hosts: [], restorable: [], detached: [], offers: {}, startedAt: 0 };
 let sessions = {}; // 角色 → { epoch, jar }，存在 local，關掉瀏覽器後登入狀態仍在
 
 const ready = (async () => {
@@ -390,6 +393,8 @@ chrome.tabs.onCreated.addListener((tab) => enqueue(async () => {
 
 chrome.tabs.onRemoved.addListener((tabId) => enqueue(async () => {
   roleRequests.delete(tabId);
+  typedLogins.delete(tabId);
+  delete live.offers[tabId];
   lastNavigation.delete(tabId);
   documents.delete(tabId);
   submitting.delete(tabId);
@@ -596,10 +601,102 @@ async function enterRole(tabId, url) {
   return { url: url.href };
 }
 
+// ── 使用者自己輸入帳密登入時，詢問要不要存成角色 ─────────────
+const typedLogins = new Map(); // 分頁 → 剛按下登入時的帳密，登入成功才會變成詢問
+const pageOf = (href) => { const u = new URL(href); return (u.origin + u.pathname.replace(/\/+$/, '')).toLowerCase(); };
+const originsOf = (site) => [new URL(site.loginUrl).origin, site.formOrigin].filter(Boolean);
+
+// 這個分頁在這個網域上，對應到哪個已加入的網站
+function siteFor(sites, tabId, origin, url) {
+  const bound = findAccount(sites, live.tabs[tabId]);
+  if (bound && originsOf(bound.site).includes(origin)) return bound.site;
+  const same = sites.filter((s) => originsOf(s).includes(origin));
+  return same.find((s) => url && pageOf(s.loginUrl) === pageOf(url)) ?? same[0] ?? null;
+}
+
+async function watchTyped({ tabId, url, documentId }) {
+  if (!/^https?:/.test(url)) return;
+  const inject = (func, args = []) => chrome.scripting.executeScript({ target: { tabId, documentIds: [documentId] }, func, args }).catch(() => []);
+  // 記下登入後經過的網域，存成角色時才知道要把哪些網域的登入狀態搬過去
+  const host = new URL(url).hostname;
+  typedLogins.get(tabId)?.hosts.push(host);
+  const offer = live.offers[tabId];
+  if (offer && offer.until > Date.now()) {
+    if (!offer.hosts.includes(host)) { offer.hosts.push(host); await saveLive(); }
+    await inject(mountPrompt, [chrome.runtime.getURL('prompt.html')]); // 換頁後還沒回答就再顯示
+  }
+  if (typedLogins.has(tabId)) {
+    const [check] = await inject(hasPassword, [1200]);
+    if (check && check.result) typedLogins.delete(tabId); // 還在登入畫面，這次沒有登入成功
+    else if (check) await enqueue(() => makeOffer(tabId));
+  }
+  if (siteFor(await getSites(), tabId, new URL(url).origin, url)) await inject(watchLogin); // 只在加入過的登入網域留意
+}
+
+// 把一般分頁目前的登入狀態搬進新角色，並讓這個分頁變成該角色，不必再登入一次。
+// 「搬」的意思是瀏覽器共用的那一份會移除：之後一般分頁在這個網站是未登入的，登入狀態只屬於角色。
+async function moveLogin(tab, accountId, site, hosts) {
+  const storeId = (await chrome.cookies.getAllCookieStores()).find((s) => s.tabIds.includes(tab.id))?.id;
+  const wanted = [...new Set([...hosts, ...originsOf(site).map((o) => new URL(o).hostname), new URL(tab.url).hostname])];
+  const lists = await Promise.all([
+    ...wanted.map((domain) => chrome.cookies.getAll({ domain, storeId })),
+    chrome.cookies.getAll({ url: tab.url, storeId }), // 也包含設在上層網域的
+  ]);
+  const found = new Map(lists.flat().map((c) => [`${c.domain}|${c.path}|${c.name}`, c]));
+  const bare = (domain) => domain.replace(/^\./, '');
+  sessions[accountId] = {
+    epoch: 1, hosts: wanted,
+    jar: [...found.values()].map((c) => ({
+      name: c.name, value: c.value, domain: bare(c.domain), hostOnly: c.hostOnly, path: c.path, secure: c.secure, httpOnly: c.httpOnly,
+      expires: c.session ? null : Math.round(c.expirationDate * 1000), created: Date.now(),
+    })),
+  };
+  await saveSessions();
+  await bind(tab.id, accountId); // 從這裡開始，這個分頁的請求改帶角色自己的 cookie
+  for (const c of found.values()) {
+    await chrome.cookies.remove({ url: `http${c.secure ? 's' : ''}://${bare(c.domain)}${c.path}`, name: c.name, storeId }).catch(() => {});
+  }
+  // 有些網站把登入憑證放在 localStorage：複製一份到角色專屬的空間（鍵名規則見 content/isolate.js）
+  await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    args: [sidOf(accountId)],
+    func: (sid) => {
+      for (const key of Object.keys(localStorage)) {
+        if (!key.startsWith('__rs:')) localStorage.setItem(`__rs:${sid}:${key}`, localStorage.getItem(key));
+      }
+      sessionStorage.setItem('__rs_sid', sid);
+    },
+  }).catch(() => {});
+  if (await foreignGroup(tab.id) === null) await group(tab.id, accountId);
+}
+
+async function makeOffer(tabId) {
+  const typed = typedLogins.get(tabId);
+  typedLogins.delete(tabId);
+  if (!typed || Date.now() - typed.at > TYPED_WINDOW) return;
+  const sites = await getSites();
+  const site = sites.find((s) => s.id === typed.siteId);
+  if (!site) return;
+  const bound = findAccount(sites, live.tabs[tabId]);
+  // 角色分頁只處理「同一個帳號換了密碼」；在角色分頁改用別的帳號登入，先不過問
+  if (bound && (bound.site.id !== site.id || bound.account.username !== typed.username)) return;
+  const account = bound?.account ?? site.accounts.find((a) => a.username === typed.username);
+  if (account?.password === typed.password) return;
+  const { neverAsk = [] } = await chrome.storage.local.get('neverAsk');
+  if (neverAsk.includes(`${site.id}:${typed.username}`)) return;
+  live.offers[tabId] = {
+    kind: account ? 'update' : 'new', siteId: site.id, site: site.name, accountId: account?.id,
+    username: typed.username, password: typed.password, role: account?.role ?? typed.username, until: Date.now() + OFFER_WINDOW,
+    hosts: [...new Set(typed.hosts)], adopt: !bound && !account, // 一般分頁存成新角色時，這個分頁直接變成它
+  };
+  await saveLive();
+  await chrome.scripting.executeScript({ target: { tabId }, func: mountPrompt, args: [chrome.runtime.getURL('prompt.html')] }).catch(() => {});
+}
+
 const running = new Map(); // 分頁 → 目前這次填入的代號，新頁面載入時舊的作廢
 
 chrome.webNavigation.onDOMContentLoaded.addListener((d) => {
-  if (d.frameId === 0) enqueue(() => { submitting.delete(d.tabId); login(d.tabId, d.url, d.documentId); });
+  if (d.frameId === 0) enqueue(() => { submitting.delete(d.tabId); login(d.tabId, d.url, d.documentId); watchTyped(d); });
 });
 
 // documentId 鎖定檢查過網域的那一份文件。中途換頁時注入會失敗，不會填到別的頁面。
@@ -621,6 +718,11 @@ async function login(tabId, url, documentId) {
     return running.get(tabId) === run ? res?.result ?? null : null;
   };
   const done = () => { delete live.pending[tabId]; return note(''); };
+  if (pending.sent) {
+    delete live.pending[tabId];
+    const stillAsking = await inject(hasPassword, [1500]);
+    return note(stillAsking ? '自動登入沒有成功。如果驗證碼已經不是固定的，請到「管理角色」清掉「額外欄位」。' : '');
+  }
   if (!account.password) { // 例如匯入了不含密碼的備份
     delete live.pending[tabId];
     return note('這個角色還沒有密碼，請到「管理角色」補上，或在分頁裡手動登入。');
@@ -636,7 +738,7 @@ async function login(tabId, url, documentId) {
 
   // 帳號送出後頁面可能換頁，也可能留在原地長出密碼欄，所以最多跑兩輪。
   for (let round = 0; round < 2; round++) {
-    const step = await inject(fillLogin, [account.username, account.password, pending.userDone, pending.manual ? 3000 : 10_000]);
+    const step = await inject(fillLogin, [account.username, account.password, pending.userDone, pending.manual ? 3000 : 10_000, site.extra ?? '']);
     if (step === 'username') {
       pending.userDone = true;
       await saveLive();
@@ -657,6 +759,8 @@ async function login(tabId, url, documentId) {
     if (step === 'password') submitting.add(tabId);
     delete live.pending[tabId]; // 密碼只送一次，避免打錯時反覆重試而鎖帳號
     if (step === 'none') return sessionOf(accountId).jar.length && !pending.userDone ? saveLive() : note('找不到登入欄位，請在分頁裡手動登入一次。');
+    // 連同額外欄位一起送出時，下一頁要確認有沒有成功，固定值失效時才有提示
+    if (site.extra) live.pending[tabId] = { until: Date.now() + LOGIN_WINDOW, sent: true };
     await note('');
     await inject(submitLogin);
     return;
@@ -714,6 +818,48 @@ const uiMessages = {
   open: ({ id, here }) => openAccount(id, { here }),
   relogin: ({ id, here }) => openAccount(id, { fresh: true, here }),
   another: ({ id, here }) => openAnother(id, here),
+  // 以下三個來自詢問視窗（prompt.html）。密碼不交給視窗，只留在這裡。
+  offer: (_, { tab }) => {
+    const { password, ...offer } = live.offers[tab?.id] ?? {};
+    return offer.until > Date.now() ? offer : {};
+  },
+  offerSave: async ({ role }, { tab }) => {
+    const offer = live.offers[tab?.id];
+    if (!offer || offer.until < Date.now()) return { error: '這個詢問已經過期，請再登入一次。' };
+    delete live.offers[tab.id];
+    await saveLive();
+    const sites = await getSites();
+    const site = sites.find((s) => s.id === offer.siteId);
+    if (!site) return { error: '這個網站已經被刪除了。' };
+    const account = site.accounts.find((a) => a.id === offer.accountId) ?? site.accounts.find((a) => a.username === offer.username);
+    let created = null;
+    if (account) account.password = offer.password;
+    else {
+      created = newId();
+      site.accounts.push({
+        id: created, role: String(role ?? '').trim() || offer.username,
+        color: COLORS.find((c) => !site.accounts.some((a) => a.color === c)) ?? COLORS[0],
+        username: offer.username, password: offer.password,
+      });
+    }
+    await saveSites(sites);
+    if (!created || !offer.adopt || live.tabs[tab.id]) return { saved: true };
+    await moveLogin(tab, created, site, offer.hosts);
+    return { saved: true, adopted: true };
+  },
+  // 詢問視窗顯示完結果後，請這個分頁以角色身分重新載入
+  offerReload: (_, { tab }) => {
+    if (live.tabs[tab?.id] && /^https?:/.test(tab.url ?? '')) return chrome.tabs.update(tab.id, { url: tab.url }).then(() => ({}), () => ({}));
+  },
+  offerDismiss: async ({ never }, { tab }) => {
+    const offer = live.offers[tab?.id];
+    if (!offer) return;
+    delete live.offers[tab.id];
+    await saveLive();
+    if (!never) return;
+    const { neverAsk = [] } = await chrome.storage.local.get('neverAsk');
+    await chrome.storage.local.set({ neverAsk: [...new Set([...neverAsk, `${offer.siteId}:${offer.username}`])] });
+  },
   detach: ({ here }) => detach(here),
   openAll: async ({ siteId, here }) => {
     const inGroup = await foreignGroup(here);
@@ -754,6 +900,12 @@ const pageMessages = {
     const target = pageUrl(url, sender);
     if (accountId && target && mark === sidOf(accountId)) await storeCookies(accountId, [line], target, true);
   },
+  typed: async ({ username, password }, { tab, origin, frameId }) => {
+    if (frameId !== 0 || typeof username !== 'string' || typeof password !== 'string' || !username || !password) return;
+    const site = siteFor(await getSites(), tab.id, origin, tab.url);
+    if (site) typedLogins.set(tab.id, { siteId: site.id, username, password, at: Date.now(), hosts: [new URL(origin).hostname] });
+  },
+  typedLeft: (_, { tab }) => makeOffer(tab.id),
   adopted: () => ({}), // 排隊輪到這裡時，剛開的視窗已經歸屬完成
   sync: ({ url }, sender) => {
     const accountId = live.tabs[sender.tab.id];

@@ -13,7 +13,7 @@ const sameAccounts = (site, from) => (Array.isArray(from.accounts) ? from.accoun
 export const makeBackup = (sites, grouping, withPassword, now = new Date()) => ({
   app: APP, format: FORMAT, exportedAt: now.toISOString(), includesPasswords: withPassword, grouping,
   sites: sites.map((s) => ({
-    id: s.id, name: s.name, loginUrl: s.loginUrl, formOrigin: s.formOrigin,
+    id: s.id, name: s.name, loginUrl: s.loginUrl, formOrigin: s.formOrigin, ...(s.extra && { extra: s.extra }),
     accounts: s.accounts.map((a) => ({
       id: a.id, role: a.role, color: a.color, username: a.username, ...(withPassword && { password: a.password }),
     })),
@@ -43,15 +43,16 @@ export function mergeBackup(current, data) {
     if (!loginUrl) return { error: `備份裡「${text(from?.name) || '未命名的網站'}」的登入網址不正確，沒有匯入任何資料。` };
     const formUrl = normalizeUrl(text(from.formOrigin));
     const formOrigin = formUrl ? new URL(formUrl).origin : '';
+    const extra = text(from.extra).trim() ? { extra: text(from.extra).trim() } : {}; // 額外欄位的固定值
     const name = text(from.name).trim() || new URL(loginUrl).host;
     const same = sites.filter((s) => s.loginUrl === loginUrl && !claimed.has(s));
     let site = same.find((s) => s.id === from.id) ?? same.find((s) => s.name === name) ?? (same.length === 1 && !same[0].accounts.length ? same[0] : undefined)
       ?? (same.length === 1 && sameAccounts(same[0], from) ? same[0] : undefined);
     if (!site) {
-      site = { id: siteId(from.id), name, loginUrl, formOrigin, accounts: [] };
+      site = { id: siteId(from.id), name, loginUrl, formOrigin, ...extra, accounts: [] };
       sites.push(site);
       stats.sites++;
-    } else Object.assign(site, { name, formOrigin });
+    } else Object.assign(site, { name, formOrigin, ...extra });
     claimed.add(site);
 
     for (const a of Array.isArray(from.accounts) ? from.accounts : []) {

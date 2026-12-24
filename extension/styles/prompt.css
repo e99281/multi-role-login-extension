@@ -1,0 +1,24 @@
+/* 登入後的詢問視窗：放在網頁裡的 iframe，四周留邊讓陰影露出來 */
+html, body { background: transparent; }
+/* 左邊與下面多留一些，陰影才不會被 iframe 的邊界切掉 */
+body { margin: var(--ui-comp-prompt-margin) var(--ui-comp-prompt-margin) var(--ui-comp-prompt-margin-shadow-y) var(--ui-comp-prompt-margin-shadow-x); width: max-content; }
+.card {
+  display: grid; gap: var(--ui-comp-prompt-gap); width: var(--ui-comp-prompt-width); padding: var(--ui-comp-prompt-padding);
+  background: var(--ui-comp-prompt-bg); color: var(--ui-comp-prompt-text);
+  border: var(--ui-sys-border-width-default) solid var(--ui-comp-prompt-border); border-radius: var(--ui-comp-prompt-radius);
+  box-shadow: var(--ui-comp-prompt-shadow);
+}
+header { display: flex; align-items: center; gap: var(--ui-sys-spacing-small); }
+header img { width: var(--ui-comp-prompt-icon-size); height: var(--ui-comp-prompt-icon-size); }
+p { overflow-wrap: anywhere; }
+/* @token-base: field */
+.field { display: grid; gap: var(--ui-sys-spacing-extra-small); color: var(--ui-comp-field-text-label); font-size: var(--ui-sys-font-size-label-small); line-height: var(--ui-sys-font-line-height-label-small); }
+.field input {
+  width: 100%; height: var(--ui-comp-field-size); padding: 0 var(--ui-comp-field-padding-x);
+  border: var(--ui-sys-border-width-default) solid var(--ui-comp-field-border-default); border-radius: var(--ui-comp-field-radius);
+  background: var(--ui-comp-field-bg-default); color: var(--ui-comp-field-text-default); font: inherit; font-size: var(--ui-comp-field-font-size);
+}
+.field input:hover { border-color: var(--ui-comp-field-border-hover); }
+.field input:focus-visible { outline: none; border-color: var(--ui-comp-field-border-focus); box-shadow: var(--ui-comp-field-shadow-focus); }
+.actions { display: flex; gap: var(--ui-sys-spacing-small); }
+#never { margin-inline-end: auto; margin-inline-start: calc(var(--ui-comp-button-padding-x) * -1); }

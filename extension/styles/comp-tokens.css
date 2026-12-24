@@ -70,6 +70,7 @@
   --ui-comp-field-bg-error: var(--ui-sys-color-surface);
   --ui-comp-field-text-error: var(--ui-sys-color-on-surface);
   --ui-comp-field-border-error: var(--ui-sys-color-error);
+  --ui-comp-field-width-short: var(--ui-sys-size-field-short);
   --ui-comp-field-text-label: var(--ui-sys-color-on-surface-variant);
   --ui-comp-field-text-message-error: var(--ui-sys-color-error);
   --ui-comp-field-shadow-focus: 0 0 0 var(--ui-sys-focus-ring-width) var(--ui-sys-color-primary-container);
@@ -139,4 +140,18 @@
   --ui-comp-menu-padding-wide: var(--ui-sys-spacing-medium);
   --ui-comp-menu-padding: var(--ui-sys-spacing-extra-small);
   --ui-comp-menu-shadow: var(--ui-sys-elevation-menu);
+
+  /* === COMP: Prompt（登入後的詢問視窗）=== */
+  --ui-comp-prompt-bg: var(--ui-sys-color-surface);
+  --ui-comp-prompt-text: var(--ui-sys-color-on-surface);
+  --ui-comp-prompt-border: var(--ui-sys-color-outline-variant);
+  --ui-comp-prompt-radius: var(--ui-sys-shape-corner-large);
+  --ui-comp-prompt-padding: var(--ui-sys-spacing-large);
+  --ui-comp-prompt-gap: var(--ui-sys-spacing-medium);
+  --ui-comp-prompt-margin: var(--ui-sys-spacing-large);
+  --ui-comp-prompt-margin-shadow-x: var(--ui-sys-spacing-extra-large);
+  --ui-comp-prompt-margin-shadow-y: var(--ui-sys-spacing-section);
+  --ui-comp-prompt-width: var(--ui-sys-size-menu-wide);
+  --ui-comp-prompt-icon-size: var(--ui-sys-icon-size-large);
+  --ui-comp-prompt-shadow: var(--ui-sys-elevation-menu);
 }

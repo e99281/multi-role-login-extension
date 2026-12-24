@@ -32,6 +32,7 @@ const SITES = [
   { id: 'two', name: '兩段式登入', loginUrl: `${H}/step1`, formOrigin: '', accounts: trio('t').slice(0, 1) },
   { id: 'cap', name: '驗證碼', loginUrl: `${H}/captcha`, formOrigin: '', accounts: trio('c') },
   { id: 'here', name: '就地登入', loginUrl: `${H}/login`, formOrigin: '', accounts: [account('here1', '就地', 'grey', 'viewer')] },
+  { id: 'fixed', name: '固定驗證碼', loginUrl: `${H}/fixed`, formOrigin: '', extra: 'A1B2C', accounts: [account('fx1', '固定', 'grey', 'viewer')] },
   { id: 'bad', name: '密碼錯誤', loginUrl: `${H}/login`, formOrigin: '', accounts: [{ ...account('bad', '錯誤', 'grey', 'admin'), password: 'nope' }] },
 ];
 
@@ -303,6 +304,24 @@ await step('角色的分頁關掉後，選單不再留著它的提示', async ()
   await until('等待驗證碼', async () => { const s = await state(); return /驗證碼/.test(s.notes.cv ?? '') && s.waiting.includes('cv'); });
   await ui.evaluate((l) => chrome.tabs.remove(l), await tabsFor('cv'));
   await until('提示消失', async () => { const s = await state(); return !s.notes.cv && !s.waiting.includes('cv') && !s.open.includes('cv'); });
+});
+await step('額外欄位的固定值：連同帳密一起填入並登入；值不對時只送一次並提示', async () => {
+  const before = log.logins.length;
+  await send({ t: 'open', id: 'fx1' });
+  await until('自動登入', async () => (await who('fx1')) === 'viewer' && (await evalIn('fx1', () => location.pathname)) === '/select');
+  assert.equal(log.logins.length, before + 1);
+  assert.ok(!(await state()).notes.fx1 && !(await state()).waiting.includes('fx1'));
+
+  const setExtra = (value) => ui.evaluate(async (v) => { const { sites } = await chrome.storage.local.get('sites'); sites.find((s) => s.id === 'fixed').extra = v; await chrome.storage.local.set({ sites }); }, value);
+  await setExtra('WRONG');
+  const rejected = log.rejected;
+  await send({ t: 'relogin', id: 'fx1' });
+  await until('提示沒有成功', async () => /沒有成功/.test((await state()).notes.fx1 ?? ''));
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.equal(log.rejected, rejected + 1, '不能反覆重送');
+  assert.equal(await evalIn('fx1', () => location.pathname), '/fixed');
+  await setExtra('A1B2C');
+  await ui.evaluate((l) => chrome.tabs.remove(l), await tabsFor('fx1'));
 });
 await step('密碼錯誤只試一次，不會反覆重送', async () => {
   const before = log.logins.length;
@@ -836,6 +855,85 @@ await step('管理頁：有未儲存的內容時，離開前會提醒', async ()
   await p.reload();
   assert.deepEqual(dialogs, ['beforeunload']);
   await p.close();
+});
+await step('自己登入後詢問是否儲存：存成新角色後分頁直接變成它、改密碼、打錯不問、不要再問、沒加過的網站不偵測', async () => {
+  const original = await ui.evaluate(() => chrome.storage.local.get('sites'));
+  const form = async () => (await ui.evaluate(() => chrome.storage.local.get('sites'))).sites.find((s) => s.id === 'form');
+  let p = await ctx.newPage();
+  const login = async (username, password, base2 = H) => {
+    await p.goto(`${base2}/login`);
+    await p.fill('[name=username]', username);
+    await p.fill('[name=password]', password);
+    await p.click('form button:not([type=button])');
+    await p.waitForLoadState('domcontentloaded');
+  };
+  const frame = () => p.frameLocator('#fenshen-prompt');
+  const shown = () => p.locator('#fenshen-prompt').count();
+  const title = () => frame().locator('#title').textContent({ timeout: 1000 });
+  const none = async (why) => { await new Promise((r) => setTimeout(r, 2500)); assert.equal(await shown(), 0, why); };
+  const sharedUser = async () => { const c = (await ctx.cookies(H)).find((x) => x.name === 'sid'); return c ? sessions.get(c.value)?.user ?? null : null; };
+
+  // 新帳號：一般分頁登入後存成角色，這個分頁直接變成它，不必再登入
+  await login('guest', 'guest-pass');
+  await until('出現詢問', async () => (await title()) === '要存成新角色嗎？');
+  assert.match(await frame().locator('#text').textContent(), /guest.*不必再登入/);
+  const box = await p.locator('#fenshen-prompt').boundingBox();
+  assert.ok(box.width > 300 && box.height > 120 && box.x + box.width <= 1281, JSON.stringify(box));
+  await p.goto(`${H}/detail`); // 還沒回答就換頁，要再出現
+  await until('換頁後還在', async () => (await title()) === '要存成新角色嗎？');
+  assert.equal(await sharedUser(), 'guest');
+  await p.evaluate(() => localStorage.setItem('token', 'kept'));
+  const logins = log.logins.length;
+  const tabId = await ui.evaluate(async (u) => (await chrome.tabs.query({})).findLast((t) => t.url === u).id, p.url());
+  await frame().locator('#role').fill('訪客');
+  await frame().locator('#save').click();
+  const added = await until('已儲存', async () => (await form()).accounts.find((a) => a.username === 'guest'));
+  assert.deepEqual([added.role, added.password, original.sites.find((s) => s.id === 'form').accounts.some((a) => a.color === added.color)], ['訪客', 'guest-pass', false]);
+  await until('分頁變成新角色', async () => (await state()).tabs[tabId] === added.id);
+  await until('重新載入後仍是 guest，標題有角色名稱', async () => (await shown()) === 0 && (await p.textContent('#who')) === 'guest' && (await p.title()).startsWith('訪客｜'));
+  assert.equal(p.url(), `${H}/detail`);
+  assert.equal(log.logins.length, logins, '不該再登入一次');
+  assert.equal(await sharedUser(), null, '登入狀態要搬走，不留在共用 cookie');
+  assert.equal(await p.evaluate(() => localStorage.getItem('token')), 'kept', 'localStorage 也要帶過去');
+  assert.equal(await ui.evaluate(async (t) => (await chrome.tabGroups.get((await chrome.tabs.get(t)).groupId)).title, tabId), '訂單後台');
+  await p.reload();
+  assert.equal(await p.textContent('#who'), 'guest');
+  assert.equal(await who('fa'), 'admin', '其他角色不受影響');
+  await login('guest', 'guest-pass');
+  await none('帳密和存的一樣就不問');
+
+  // 密碼和存的不同（在這個角色分頁裡）
+  await ui.evaluate(async () => { const { sites } = await chrome.storage.local.get('sites'); sites.find((s) => s.id === 'form').accounts.find((a) => a.username === 'guest').password = 'old'; await chrome.storage.local.set({ sites }); });
+  await login('guest', 'wrong');
+  assert.match(p.url(), /login/);
+  await none('登入失敗不問');
+  await login('guest', 'guest-pass');
+  await until('詢問更新', async () => (await title()) === '要更新密碼嗎？');
+  assert.equal(await frame().locator('#role-field').isVisible(), false);
+  await frame().locator('#save').click();
+  await until('密碼已更新', async () => (await form()).accounts.find((a) => a.username === 'guest').password === 'guest-pass');
+  assert.equal((await form()).accounts.find((a) => a.username === 'guest').id, added.id);
+  await p.close();
+
+  // 這次不用、不要再問（一般分頁）
+  p = await ctx.newPage();
+  await login('intern', 'intern-pass');
+  await frame().locator('#later').click();
+  await until('關閉', async () => (await shown()) === 0);
+  await login('intern', 'intern-pass');
+  await frame().locator('#never').click();
+  await until('關閉', async () => (await shown()) === 0);
+  await login('intern', 'intern-pass');
+  await none('按過不要再問');
+  assert.equal((await form()).accounts.some((a) => a.username === 'intern'), false);
+  assert.equal((await state()).tabs[await ui.evaluate(async (u) => (await chrome.tabs.query({})).findLast((t) => t.url === u).id, p.url())], undefined, '沒存就維持一般分頁');
+
+  // 沒加過的網域、角色分頁照存的帳密登入，都不會出現
+  await login('guest', 'guest-pass', 'http://other.test:4601');
+  await none('沒加過的網站不偵測');
+  for (const page of ctx.pages()) if (page !== p && page.url().startsWith(H)) assert.equal(await page.locator('#fenshen-prompt').count(), 0, page.url());
+  await p.close();
+  await ui.evaluate((s) => chrome.storage.local.set({ ...s, neverAsk: [] }), original);
 });
 await step('整體備份：匯出後全部清空，匯入可一次還原；預設不含密碼', async () => {
   const original = await ui.evaluate(() => chrome.storage.local.get(['sites', 'grouping']));

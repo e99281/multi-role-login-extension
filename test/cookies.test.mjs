@@ -76,7 +76,7 @@ test('沒有標題列時，密碼頭尾的空白也保留', () => {
 const A = (id, username, password = 'pw') => ({ id, role: `角色${id}`, color: 'red', username, password });
 const SITES = [
   { id: 's1', name: '甲站', loginUrl: 'https://a.example.com/login', formOrigin: 'https://sso.example.com', accounts: [A('a1', 'admin'), A('a2', 'editor')] },
-  { id: 's2', name: '乙站', loginUrl: 'http://localhost:3000/', formOrigin: '', accounts: [A('b1', 'admin', ' 空白 ')] },
+  { id: 's2', name: '乙站', loginUrl: 'http://localhost:3000/', formOrigin: '', extra: 'CODE1', accounts: [A('b1', 'admin', ' 空白 ')] },
 ];
 test('備份：包含密碼時，匯入空白環境可完整還原', () => {
   const { sites, stats } = mergeBackup([], JSON.parse(JSON.stringify(makeBackup(SITES, 'role', true))));

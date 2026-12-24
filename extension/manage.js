@@ -87,7 +87,7 @@ function accountEl(account = {}) {
 function siteEl(site) {
   const el = clone('#site');
   el.dataset.id = site.id;
-  for (const name of ['name', 'loginUrl', 'formOrigin']) $(`[name=${name}]`, el).value = site[name] ?? '';
+  for (const name of ['name', 'loginUrl', 'formOrigin', 'extra']) $(`[name=${name}]`, el).value = site[name] ?? '';
   const accounts = $('.accounts', el);
   const add = (account) => {
     const used = [...accounts.querySelectorAll('[name=color]')].map((s) => s.value);
@@ -215,7 +215,7 @@ ${accounts.map((a) => `- ${a.role}：${roleUrl(loginUrl, key(a))}`).join('\n')}
 }
 
 // 網站內容的指紋，用來發現別的分頁也改過
-const signature = (site) => site && JSON.stringify([site.name, site.loginUrl, site.formOrigin,
+const signature = (site) => site && JSON.stringify([site.name, site.loginUrl, site.formOrigin, site.extra ?? '',
   site.accounts.map((a) => [a.id, a.role, a.color, a.username, a.password])]);
 
 // 讀取、比對、寫入要一氣呵成，否則兩個管理頁同時儲存會互相蓋掉
@@ -252,7 +252,8 @@ async function saveNow(el) {
   for (const [i, row] of [...el.querySelectorAll('.account:not([data-removed])')].entries()) {
     if (row.dataset.username && row.dataset.username !== accounts[i].username) accounts[i].id = row.dataset.id = newId();
   }
-  const site = { id: el.dataset.id, name, loginUrl, formOrigin: form ? new URL(normalizeUrl(form)).origin : '', accounts };
+  const extra = read(el, 'extra');
+  const site = { id: el.dataset.id, name, loginUrl, formOrigin: form ? new URL(normalizeUrl(form)).origin : '', ...(extra && { extra }), accounts };
   const sites = await getSites();
   const i = sites.findIndex((s) => s.id === site.id);
   if (el.snapshot && signature(sites[i]) !== el.snapshot) {

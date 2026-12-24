@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <title>分身登入</title>
+  <link rel="stylesheet" href="styles/design-token.css">
+  <link rel="stylesheet" href="styles/comp-tokens.css">
+  <link rel="stylesheet" href="styles/base.css">
+  <link rel="stylesheet" href="styles/prompt.css">
+</head>
+<body>
+  <section class="card" role="dialog" aria-labelledby="title" hidden>
+    <header><img src="icons/48.png" alt=""><h2 id="title"></h2></header>
+    <p id="text"></p>
+    <label class="field" id="role-field" hidden>角色名稱<input id="role" autocomplete="off"></label>
+    <div class="actions">
+      <button class="button ghost" id="never" title="這個帳號以後都不要再問">不要再問</button>
+      <button class="button secondary" id="later">這次不用</button>
+      <button class="button primary" id="save">儲存</button>
+    </div>
+  </section>
+  <script type="module" src="prompt.js"></script>
+</body>
+</html>
