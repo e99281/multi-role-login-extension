@@ -121,6 +121,8 @@ CHROMIUM="/path/to/Google Chrome for Testing" pnpm test
 
 `pnpm demo` 會開一個本機登入網站（`http://localhost:4600/login`），可以拿來試用。
 
+想回報問題或送出修改，請看 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
 ## 檔案
 
 - `extension/background.js`：分頁歸屬、cookie 規則、自動登入流程
